@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:pdfx/pdfx.dart';
 import '../../services/document_storage_service.dart';
 import 'package:path_provider/path_provider.dart';
+import '../../services/ai_summary_service.dart';
 
 class PdfPreviewScreen extends StatefulWidget {
   final String filePath;
@@ -25,6 +26,7 @@ class PdfPreviewScreen extends StatefulWidget {
 
 class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
   late PdfControllerPinch pdfController;
+  bool isGeneratingSummary = false;
 
   int currentPage = 1;
   int totalPages = 0;
@@ -63,6 +65,68 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
       });
     }
   }
+
+  Future<void> generateAiSummary() async {
+    if (isGeneratingSummary) return;
+
+    setState(() {
+      isGeneratingSummary = true;
+    });
+
+    try {
+      final summary = await AiSummaryService.summarizePdf(
+        filePath: widget.filePath,
+      );
+
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            backgroundColor: const Color(0xFF151827),
+            title: const Text(
+              'AI Summary',
+              style: TextStyle(color: Colors.white),
+            ),
+            content: SingleChildScrollView(
+              child: SelectableText(
+                summary,
+                style: const TextStyle(
+                  color: Color(0xFFE2E8F0),
+                  height: 1.6,
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                },
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Summary generation failed: $error'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          isGeneratingSummary = false;
+        });
+      }
+    }
+  }
+
 
 
 // TOGGLE PERMANENT BOOKMARK
@@ -579,13 +643,35 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 16),
         ),
+
         actions: [
           IconButton(
             onPressed: showSearchDialog,
             icon: const Icon(Icons.search),
             tooltip: 'Search PDF',
           ),
+
+          IconButton(
+            onPressed: isGeneratingSummary
+                ? null
+                : generateAiSummary,
+            tooltip: 'Summarize with AI',
+            icon: isGeneratingSummary
+                ? const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFF8B5CF6),
+              ),
+            )
+                : const Icon(
+              Icons.auto_awesome,
+              color: Color(0xFF8B5CF6),
+            ),
+          ),
         ],
+
       ),
 
       body: Column(
