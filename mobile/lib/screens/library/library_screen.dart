@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/pdf_service.dart';
 import '../../services/document_storage_service.dart';
 import '../pdf_preview/pdf_preview_screen.dart';
+import '../study_notes/study_notes_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -146,6 +147,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
           filePath: document.path,
           fileName: document.name,
           documentId: document.id,
+        ),
+      ),
+    );
+  }
+
+  // Opens saved AI Study Notes for a PDF directly from Library.
+  void openStudyNotes(SavedDocument document) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => StudyNotesScreen(
+          documentId: document.id,
+          filePath: document.path,
+          fileName: document.name,
         ),
       ),
     );
@@ -372,13 +387,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           ),
                         ),
 
-                        trailing: IconButton(
-                          onPressed: () =>
-                              removeDocument(document),
-                          icon: const Icon(
-                            Icons.delete_outline_rounded,
-                            color: Colors.redAccent,
-                          ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'AI Study Notes',
+                              onPressed: () => openStudyNotes(document),
+                              icon: const Icon(
+                                Icons.auto_awesome,
+                                color: Color(0xFF8B5CF6),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete PDF',
+                              onPressed: () => removeDocument(document),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: Colors.redAccent,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     );

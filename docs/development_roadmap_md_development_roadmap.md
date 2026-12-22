@@ -17,7 +17,7 @@ Development follows a **Portfolio-first, Production-later** strategy to deliver 
 - [x] PyMuPDF (`fitz`) text extraction service.
 - [x] Google Gemini API integration service (backend-only key).
 - [ ] Harden AI Study Notes Generator endpoint with chunking and error handling.
-- [ ] Connect Flutter UI cleanly to live summarization endpoint with loading/retry states.
+- [x] Connect Flutter UI cleanly to live summarization endpoint with dedicated persistent AI Study Notes screen, loading/retry states, copy, and share.
 
 ## Phase 3: Active Learning Features (Planned)
 - [ ] **Chat with PDF:** Interactive Q&A grounded in document text.

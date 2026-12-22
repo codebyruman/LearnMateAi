@@ -1,5 +1,5 @@
 ---
-updated: 2026-12-22T15:44:00+05:30
+updated: 2026-12-22T15:52:00+05:30
 ---
 
 # Project State
@@ -7,31 +7,30 @@ updated: 2026-12-22T15:44:00+05:30
 ## Current Position
 
 **Milestone:** v1.0 (Portfolio-Ready)
-**Phase:** 2 - AI Study Notes Experience
+**Phase:** 3 - Active Learning & Live Dashboard
 **Status:** planning
 **Plan:** None
 
 ## Last Action
 
-- Completed Phase 1 stabilization:
-  - Approved `docs/PROJECT_AUDIT.md`
-  - Fixed `mobile/test/widget_test.dart` (`LearnMateApp` smoke test passing)
-  - Hardened `mobile/lib/services/ai_summary_service.dart` (safe JSON/timeout error handling, removed unused `dart:io`)
-  - Removed unreachable `PlaceholderScreen` entries in `mobile/lib/widgets/main_navigation.dart`
-  - Added `backend/requirements.txt` and `backend/.env.example`
-  - Verified `flutter analyze` (0 errors, 0 warnings), `flutter test` (+1 passed), and backend `py_compile`
+- Completed Phase 2: Dedicated AI Study Notes Experience (`REQ-03`):
+  - Added `StudyNote` model and `StudyNotesStorageService` (`SharedPreferences` keyed by `study_note_<documentId>`)
+  - Added cleanup in `DocumentStorageService.deleteDocument`
+  - Added native Android share sheet via `ShareService` + `MainActivity.kt` `MethodChannel`
+  - Created `StudyNotesScreen` with structured section cards, loading/empty/error/retry states, reopen, regenerate, copy, and share
+  - Wired `PdfPreviewScreen` and `LibraryScreen` to `StudyNotesScreen`
+  - Verified with `flutter analyze` (0 errors, 0 warnings) and `flutter test` (5/5 passed)
 
 ## Next Steps
 
-1. Design and implement Phase 2: Dedicated AI Study Notes Experience (`REQ-03`).
-2. Test, document, and push AI Study Notes to GitHub.
+1. Run `/plan 3` to plan Chat with PDF, AI Quiz Generator, AI Flashcards, or Study History.
 
 ## Active Decisions
 
 | Decision | Choice | Made | Affects |
 |----------|--------|------|---------|
-| Audit before code changes | Approved `docs/PROJECT_AUDIT.md` and finished Phase 1 stabilization | 2026-12-22 | Phase 2 |
-| Backend-only secrets | Confirmed `backend/.env` untracked and gitignored | 2026-12-22 | All phases |
+| Native Android share channel | Used `MethodChannel` + `Intent.ACTION_SEND` instead of external package | 2026-12-22 | Phase 2 |
+| Local study note persistence | Stored `StudyNote` JSON per `documentId` in `SharedPreferences` | 2026-12-22 | Phase 2, Phase 3 |
 
 ## Blockers
 
@@ -39,8 +38,8 @@ None
 
 ## Concerns
 
-- `flutter analyze` and `flutter test` require running outside the offline sandbox on Windows.
+- Live end-to-end test with Android Emulator + running FastAPI/Gemini server should be exercised manually on device/emulator (widget tests mock network generator).
 
 ## Session Context
 
-Phase 1 complete and synced. Beginning Phase 2 (AI Study Notes).
+Phase 2 complete. Ready to plan Phase 3 (`/plan 3`).
