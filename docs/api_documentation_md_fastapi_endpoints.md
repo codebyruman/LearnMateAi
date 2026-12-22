@@ -1,0 +1,152 @@
+# LearnMate AI — API Documentation
+
+- **Base URL (Local):** `http://localhost:8000` (Android Emulator: `http://10.0.2.2:8000`)
+- **Interactive Docs:** `/docs` (Swagger UI) and `/redoc`
+- **Content Types:** `application/json`, `multipart/form-data` (for PDF uploads)
+
+---
+
+## 1. Health Check
+
+### `GET /health`
+Verifies that the FastAPI server is running.
+
+**Response (`200 OK`):**
+```json
+{
+  "status": "ok",
+  "service": "LearnMate AI Backend"
+}
+```
+
+---
+
+## 2. AI Study Notes / Summarization (Core / Working)
+
+### `POST /api/v1/summarize`
+Extracts text from an uploaded PDF via PyMuPDF and generates structured study notes using the Google Gemini API.
+
+**Request (`multipart/form-data`):**
+- `file`: PDF file (required)
+- `document_id`: String identifier (optional)
+- `style`: `"concise"` | `"detailed"` | `"exam_focused"` (optional, default: `"exam_focused"`)
+
+**Response (`200 OK`):**
+```json
+{
+  "document_id": "doc_12345",
+  "title": "Operating Systems Unit 2.pdf",
+  "summary": "High-level overview of the document...",
+  "key_points": [
+    "Point 1...",
+    "Point 2..."
+  ],
+  "notes_markdown": "## Key Concepts\n..."
+}
+```
+
+---
+
+## 3. Chat with PDF (Planned / Working)
+
+### `POST /api/v1/chat`
+Answers user questions grounded in a specific PDF's content.
+
+**Request (`application/json`):**
+```json
+{
+  "document_id": "doc_12345",
+  "question": "What is the difference between a process and a thread?",
+  "history": []
+}
+```
+
+**Response (`200 OK`):**
+```json
+{
+  "document_id": "doc_12345",
+  "answer": "A process is an independent execution unit with its own memory space...",
+  "source_pages": [4, 5]
+}
+```
+
+---
+
+## 4. AI Quiz Generator (Planned)
+
+### `POST /api/v1/quiz/generate`
+Generates practice multiple-choice questions from a document.
+
+**Request (`application/json`):**
+```json
+{
+  "document_id": "doc_12345",
+  "num_questions": 5,
+  "difficulty": "medium"
+}
+```
+
+**Response (`200 OK`):**
+```json
+{
+  "quiz_id": "quiz_001",
+  "document_id": "doc_12345",
+  "questions": [
+    {
+      "id": "q1",
+      "question": "Which scheduling algorithm can cause starvation?",
+      "options": ["Round Robin", "Priority Scheduling", "FCFS", "None"],
+      "correct_index": 1,
+      "explanation": "Low-priority processes may wait indefinitely..."
+    }
+  ]
+}
+```
+
+---
+
+## 5. AI Flashcards Generator (Planned)
+
+### `POST /api/v1/flashcards/generate`
+Generates front/back flashcards for quick revision.
+
+**Request (`application/json`):**
+```json
+{
+  "document_id": "doc_12345",
+  "count": 10
+}
+```
+
+**Response (`200 OK`):**
+```json
+{
+  "document_id": "doc_12345",
+  "flashcards": [
+    {
+      "id": "fc_001",
+      "front": "Define Deadlock.",
+      "back": "A state where two or more processes wait indefinitely for resources held by each other."
+    }
+  ]
+}
+```
+
+---
+
+## 6. Data Retrieval Endpoints (Planned)
+
+- `GET /api/v1/documents` — List user's uploaded PDFs.
+- `GET /api/v1/documents/{document_id}/notes` — Retrieve saved AI study notes.
+- `GET /api/v1/history` — Retrieve chronological study activities.
+
+---
+
+## 7. Standard Error Format
+
+```json
+{
+  "detail": "Descriptive error message explaining what went wrong."
+}
+```
+Common status codes: `400` (Invalid file/request), `404` (Document not found), `422` (Validation error), `429` (Rate limit exceeded), `500` (Internal/AI error).

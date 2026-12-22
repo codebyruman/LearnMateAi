@@ -1,6 +1,6 @@
 
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -23,27 +23,43 @@ class AiSummaryService {
       ),
     );
 
-    // Send the PDF to FastAPI.
-    final streamedResponse = await request.send().timeout(
-      const Duration(minutes: 3),
-    );
+    try {
+      // Send the PDF to FastAPI.
+      final streamedResponse = await request.send().timeout(
+        const Duration(minutes: 3),
+      );
 
-    final response = await http.Response.fromStream(
-      streamedResponse,
-    );
+      final response = await http.Response.fromStream(
+        streamedResponse,
+      );
 
-    final responseData = jsonDecode(response.body);
+      dynamic responseData;
+      if (response.body.isNotEmpty) {
+        try {
+          responseData = jsonDecode(response.body);
+        } on FormatException {
+          responseData = null;
+        }
+      }
 
-    if (response.statusCode == 200) {
-      return responseData['summary'] as String;
+      if (response.statusCode == 200 &&
+          responseData is Map &&
+          responseData['summary'] is String) {
+        return responseData['summary'] as String;
+      }
+
+      final errorMessage = responseData is Map
+          ? responseData['detail']?.toString()
+          : null;
+
+      throw Exception(
+        errorMessage ??
+            'Unable to generate PDF summary (HTTP ${response.statusCode}).',
+      );
+    } on TimeoutException {
+      throw Exception(
+        'Request timed out while generating summary. Please try again.',
+      );
     }
-
-    final errorMessage = responseData is Map
-        ? responseData['detail']?.toString()
-        : null;
-
-    throw Exception(
-      errorMessage ?? 'Unable to generate PDF summary.',
-    );
   }
 }

@@ -24,14 +24,6 @@ class _MainNavigationState extends State<MainNavigation> {
     const LibraryScreen(),
     const HistoryScreen(),
     const ProfileScreen(),
-    const PlaceholderScreen(
-      title: 'Study History',
-      icon: Icons.history_rounded,
-    ),
-    const PlaceholderScreen(
-      title: 'My Profile',
-      icon: Icons.person_outline_rounded,
-    ),
   ];
 
   @override
@@ -73,51 +65,6 @@ class _MainNavigationState extends State<MainNavigation> {
             label: 'Profile',
           ),
         ],
-      ),
-    );
-  }
-}
-
-// Temporary screens until we build the actual features
-class PlaceholderScreen extends StatelessWidget {
-  final String title;
-  final IconData icon;
-
-  const PlaceholderScreen({
-    super.key,
-    required this.title,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 65,
-              color: const Color(0xFF8B5CF6),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'This feature is coming soon!',
-              style: TextStyle(
-                color: Color(0xFF94A3B8),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
