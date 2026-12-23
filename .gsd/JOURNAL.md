@@ -9,3 +9,4 @@
 
 ## 2026-12-23
 - Completed Phase 3 Plan 1 (`REQ-04`): Implemented Chat with PDF (`POST /chat-pdf`, `answer_pdf_question`, `backend/test_api.py`, `ApiConstants`, `ChatMessage`, `ChatStorageService`, `AiChatService`, `ChatPdfScreen`, Library & Reader entry points, and `chat_pdf_test.dart`).
+- Completed Phase 3 Plan 2 (`REQ-05`): Implemented AI Quiz Generator (`POST /quiz-pdf`, `generate_pdf_quiz`, `QuizQuestion`/`QuizAttempt`, `QuizStorageService`, `AiQuizService`, `QuizPdfScreen`, Library & Reader entry points, and `quiz_pdf_test.dart`).

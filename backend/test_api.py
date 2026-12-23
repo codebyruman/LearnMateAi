@@ -53,6 +53,41 @@ class BackendApiTests(unittest.TestCase):
         mock_extract.assert_called_once()
         mock_answer.assert_called_once()
 
+    def test_quiz_pdf_rejects_invalid_count(self) -> None:
+        response = self.client.post(
+            "/quiz-pdf",
+            files={"file": ("os.pdf", b"%PDF-1.4", "application/pdf")},
+            data={"num_questions": "0", "difficulty": "medium"},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    @patch(
+        "main.generate_pdf_quiz",
+        return_value=[
+            {
+                "id": "q1",
+                "question": "Which algorithm can cause starvation?",
+                "options": ["Round Robin", "Priority Scheduling", "FCFS", "None"],
+                "correct_index": 1,
+                "explanation": "Low-priority tasks may wait indefinitely.",
+            }
+        ],
+    )
+    @patch("main.extract_pdf_text", return_value="--- Page 1 ---\nScheduling")
+    def test_quiz_pdf_success(self, mock_extract, mock_quiz) -> None:
+        response = self.client.post(
+            "/quiz-pdf",
+            files={"file": ("os.pdf", b"%PDF-1.4", "application/pdf")},
+            data={"num_questions": "5", "difficulty": "medium"},
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["filename"], "os.pdf")
+        self.assertEqual(len(body["questions"]), 1)
+        self.assertEqual(body["questions"][0]["correct_index"], 1)
+        mock_extract.assert_called_once()
+        mock_quiz.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

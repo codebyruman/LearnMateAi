@@ -4,6 +4,7 @@ import '../../services/pdf_service.dart';
 import '../../services/document_storage_service.dart';
 import '../chat_pdf/chat_pdf_screen.dart';
 import '../pdf_preview/pdf_preview_screen.dart';
+import '../quiz_pdf/quiz_pdf_screen.dart';
 import '../study_notes/study_notes_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -173,6 +174,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
       context,
       MaterialPageRoute(
         builder: (context) => ChatPdfScreen(
+          documentId: document.id,
+          filePath: document.path,
+          fileName: document.name,
+        ),
+      ),
+    );
+  }
+
+  // Opens AI Quiz directly from Library.
+  void openQuizPdf(SavedDocument document) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => QuizPdfScreen(
           documentId: document.id,
           filePath: document.path,
           fileName: document.name,
@@ -413,6 +428,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               openStudyNotes(document);
                             } else if (action == 'chat') {
                               openChatPdf(document);
+                            } else if (action == 'quiz') {
+                              openQuizPdf(document);
                             } else if (action == 'delete') {
                               removeDocument(document);
                             }
@@ -443,6 +460,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                   ),
                                   SizedBox(width: 10),
                                   Text('Chat with PDF'),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'quiz',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.quiz_outlined,
+                                    color: Color(0xFFFBBF24),
+                                    size: 20,
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text('AI Quiz'),
                                 ],
                               ),
                             ),

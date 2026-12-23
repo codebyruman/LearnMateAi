@@ -5,7 +5,11 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from pdf_service import extract_pdf_text
-from ai_service import answer_pdf_question, generate_pdf_summary
+from ai_service import (
+    answer_pdf_question,
+    generate_pdf_quiz,
+    generate_pdf_summary,
+)
 
 
 app = FastAPI(
@@ -95,6 +99,57 @@ async def summarize_pdf(file: UploadFile = File(...)):
         await file.close()
 
 
+@app.post("/quiz-pdf")
+async def quiz_pdf(
+    file: UploadFile = File(...),
+    num_questions: int = Form(5),
+    difficulty: str = Form("medium"),
+):
+    try:
+        if num_questions < 1 or num_questions > 20:
+            raise HTTPException(
+                status_code=400,
+                detail="num_questions must be between 1 and 20."
+            )
+
+        extracted_text = await _read_uploaded_pdf_text(file)
+        questions = generate_pdf_quiz(
+            pdf_text=extracted_text,
+            num_questions=num_questions,
+            difficulty=difficulty,
+        )
+
+        return {
+            "filename": file.filename,
+            "difficulty": difficulty.strip().lower() or "medium",
+            "questions": questions,
+        }
+
+    except HTTPException:
+        raise
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error)
+        )
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=str(error)
+        )
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"An unexpected error occurred: {error}"
+        )
+
+    finally:
+        await file.close()
+
+
 @app.post("/chat-pdf")
 async def chat_pdf(
     file: UploadFile = File(...),
@@ -125,6 +180,57 @@ async def chat_pdf(
         return {
             "filename": file.filename,
             "answer": answer,
+        }
+
+    except HTTPException:
+        raise
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error)
+        )
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=str(error)
+        )
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"An unexpected error occurred: {error}"
+        )
+
+    finally:
+        await file.close()
+
+
+@app.post("/quiz-pdf")
+async def quiz_pdf(
+    file: UploadFile = File(...),
+    num_questions: int = Form(5),
+    difficulty: str = Form("medium"),
+):
+    try:
+        if num_questions < 1 or num_questions > 20:
+            raise HTTPException(
+                status_code=400,
+                detail="num_questions must be between 1 and 20."
+            )
+
+        extracted_text = await _read_uploaded_pdf_text(file)
+        questions = generate_pdf_quiz(
+            pdf_text=extracted_text,
+            num_questions=num_questions,
+            difficulty=difficulty,
+        )
+
+        return {
+            "filename": file.filename,
+            "difficulty": difficulty.strip().lower() or "medium",
+            "questions": questions,
         }
 
     except HTTPException:

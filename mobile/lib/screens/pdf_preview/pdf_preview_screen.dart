@@ -6,6 +6,7 @@ import 'package:pdfx/pdfx.dart';
 import '../../services/document_storage_service.dart';
 import 'package:path_provider/path_provider.dart';
 import '../chat_pdf/chat_pdf_screen.dart';
+import '../quiz_pdf/quiz_pdf_screen.dart';
 import '../study_notes/study_notes_screen.dart';
 
 class PdfPreviewScreen extends StatefulWidget {
@@ -84,6 +85,19 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
       context,
       MaterialPageRoute(
         builder: (context) => ChatPdfScreen(
+          documentId: widget.documentId,
+          filePath: widget.filePath,
+          fileName: widget.fileName,
+        ),
+      ),
+    );
+  }
+
+  void openQuizPdf() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => QuizPdfScreen(
           documentId: widget.documentId,
           filePath: widget.filePath,
           fileName: widget.fileName,
@@ -614,6 +628,15 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
             onPressed: showSearchDialog,
             icon: const Icon(Icons.search),
             tooltip: 'Search PDF',
+          ),
+
+          IconButton(
+            onPressed: openQuizPdf,
+            tooltip: 'AI Quiz',
+            icon: const Icon(
+              Icons.quiz_outlined,
+              color: Color(0xFFFBBF24),
+            ),
           ),
 
           IconButton(

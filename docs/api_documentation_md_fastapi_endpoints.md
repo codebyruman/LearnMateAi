@@ -67,25 +67,21 @@ Answers user questions grounded in a specific PDF's content.
 
 ---
 
-## 4. AI Quiz Generator (Planned)
+## 4. AI Quiz Generator (Working)
 
-### `POST /api/v1/quiz/generate`
+### `POST /quiz-pdf` (Portfolio Active) / `POST /api/v1/quiz/generate` (Planned Cloud)
 Generates practice multiple-choice questions from a document.
 
-**Request (`application/json`):**
-```json
-{
-  "document_id": "doc_12345",
-  "num_questions": 5,
-  "difficulty": "medium"
-}
-```
+**Implemented Multipart Request (`POST /quiz-pdf`):**
+- `file`: PDF file (required)
+- `num_questions`: Integer (`1`–`20`, optional, default `5`)
+- `difficulty`: `"easy"` | `"medium"` | `"hard"` (optional, default `"medium"`)
 
-**Response (`200 OK`):**
+**Implemented Response (`200 OK`):**
 ```json
 {
-  "quiz_id": "quiz_001",
-  "document_id": "doc_12345",
+  "filename": "Operating Systems Unit 2.pdf",
+  "difficulty": "medium",
   "questions": [
     {
       "id": "q1",

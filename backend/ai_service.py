@@ -1,4 +1,5 @@
 
+import json
 import os
 
 from dotenv import load_dotenv
@@ -34,17 +35,25 @@ def _prepare_pdf_context(pdf_text: str) -> str:
     return cleaned
 
 
-def _call_gemini(prompt: str, failure_prefix: str) -> str:
+def _call_gemini(
+    prompt: str,
+    failure_prefix: str,
+    response_mime_type: str | None = None,
+) -> str:
     """Invoke Gemini model and return non-empty text or raise RuntimeError."""
     try:
+        config_kwargs = {
+            "thinking_config": types.ThinkingConfig(
+                thinking_level="low"
+            )
+        }
+        if response_mime_type:
+            config_kwargs["response_mime_type"] = response_mime_type
+
         response = client.models.generate_content(
             model="gemini-3.1-flash-lite",
             contents=prompt,
-            config=types.GenerateContentConfig(
-                thinking_config=types.ThinkingConfig(
-                    thinking_level="low"
-                )
-            )
+            config=types.GenerateContentConfig(**config_kwargs),
         )
 
         if not response.text:
@@ -140,3 +149,94 @@ PDF CONTENT:
 """
 
     return _call_gemini(prompt, "Gemini chat failed")
+
+
+def _parse_json_payload(raw_text: str) -> object:
+    """Strip optional markdown code fences and parse JSON."""
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        cleaned = "\n".join(lines).strip()
+    return json.loads(cleaned)
+
+
+def generate_pdf_quiz(
+    pdf_text: str,
+    num_questions: int = 5,
+    difficulty: str = "medium",
+) -> list[dict]:
+    """
+    Generate multiple-choice quiz questions grounded strictly in PDF text.
+    """
+    context_text = _prepare_pdf_context(pdf_text)
+    count = max(3, min(15, num_questions))
+    normalized_difficulty = difficulty.strip().lower()
+    if normalized_difficulty not in {"easy", "medium", "hard"}:
+        normalized_difficulty = "medium"
+
+    prompt = f"""
+You are LearnMate AI, an academic assessment generator.
+
+Create exactly {count} multiple-choice quiz questions of "{normalized_difficulty}" difficulty
+based ONLY on the PDF content below.
+
+Return valid JSON as an object with a "questions" array. Each item must have:
+- "id": string (e.g., "q1")
+- "question": clear question text
+- "options": array of exactly 4 distinct answer choices
+- "correct_index": integer from 0 to 3 indicating the right option
+- "explanation": concise explanation citing the concept from the PDF
+
+PDF CONTENT:
+{context_text}
+"""
+
+    raw = _call_gemini(
+        prompt,
+        "Gemini quiz generation failed",
+        response_mime_type="application/json",
+    )
+
+    try:
+        payload = _parse_json_payload(raw)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("AI returned invalid quiz JSON.") from error
+
+    items = payload.get("questions") if isinstance(payload, dict) else payload
+    if not isinstance(items, list):
+        raise RuntimeError("AI quiz response did not contain a questions list.")
+
+    validated = []
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            continue
+        question = str(item.get("question", "")).strip()
+        options = item.get("options")
+        correct_index = item.get("correct_index")
+        explanation = str(item.get("explanation", "")).strip()
+
+        if (
+            question
+            and isinstance(options, list)
+            and len(options) == 4
+            and isinstance(correct_index, int)
+            and 0 <= correct_index < 4
+        ):
+            validated.append(
+                {
+                    "id": str(item.get("id") or f"q{idx}"),
+                    "question": question,
+                    "options": [str(opt).strip() for opt in options],
+                    "correct_index": correct_index,
+                    "explanation": explanation or "Review this section in the PDF.",
+                }
+            )
+
+    if not validated:
+        raise RuntimeError("No valid quiz questions could be parsed from AI output.")
+
+    return validated

@@ -21,7 +21,7 @@ Development follows a **Portfolio-first, Production-later** strategy to deliver 
 
 ## Phase 3: Active Learning Features (Planned)
 - [x] **Chat with PDF:** Interactive Q&A grounded in document text.
-- [ ] **AI Quiz Generator:** Multiple-choice quiz generation, scoring, and review.
+- [x] **AI Quiz Generator:** Multiple-choice quiz generation, scoring, and review.
 - [ ] **AI Flashcards:** Flip-card revision UI powered by Gemini.
 - [ ] **Study History:** Chronological log of reading, summaries, and quizzes.
 
