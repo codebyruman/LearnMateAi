@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'chat_storage_service.dart';
 import 'study_notes_storage_service.dart';
 
 /// Represents a PDF saved permanently in LearnMate AI.
@@ -199,5 +200,7 @@ class DocumentStorageService {
     await preferences.remove('bookmarks_$documentId');
 
     await StudyNotesStorageService.deleteNoteForDocument(documentId);
+
+    await ChatStorageService.clearChatForDocument(documentId);
   }
 }

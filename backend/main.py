@@ -1,9 +1,11 @@
 
-from fastapi import FastAPI, UploadFile, File, HTTPException
+import json
+
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from pdf_service import extract_pdf_text
-from ai_service import generate_pdf_summary
+from ai_service import answer_pdf_question, generate_pdf_summary
 
 
 app = FastAPI(
@@ -37,31 +39,92 @@ def health():
     }
 
 
+async def _read_uploaded_pdf_text(file: UploadFile) -> str:
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a valid PDF file."
+        )
+
+    pdf_bytes = await file.read()
+
+    if not pdf_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded PDF is empty."
+        )
+
+    return extract_pdf_text(pdf_bytes)
+
+
 @app.post("/summarize-pdf")
 async def summarize_pdf(file: UploadFile = File(...)):
 
     try:
-        if not file.filename or not file.filename.lower().endswith(".pdf"):
-            raise HTTPException(
-                status_code=400,
-                detail="Please upload a valid PDF file."
-            )
-
-        pdf_bytes = await file.read()
-
-        if not pdf_bytes:
-            raise HTTPException(
-                status_code=400,
-                detail="The uploaded PDF is empty."
-            )
-
-        extracted_text = extract_pdf_text(pdf_bytes)
+        extracted_text = await _read_uploaded_pdf_text(file)
 
         summary = generate_pdf_summary(extracted_text)
 
         return {
             "filename": file.filename,
             "summary": summary
+        }
+
+    except HTTPException:
+        raise
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error)
+        )
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=str(error)
+        )
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"An unexpected error occurred: {error}"
+        )
+
+    finally:
+        await file.close()
+
+
+@app.post("/chat-pdf")
+async def chat_pdf(
+    file: UploadFile = File(...),
+    question: str = Form(...),
+    history: str = Form("[]"),
+):
+    try:
+        if not question.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Please enter a question."
+            )
+
+        try:
+            parsed_history = json.loads(history)
+            if not isinstance(parsed_history, list):
+                parsed_history = []
+        except json.JSONDecodeError:
+            parsed_history = []
+
+        extracted_text = await _read_uploaded_pdf_text(file)
+        answer = answer_pdf_question(
+            pdf_text=extracted_text,
+            question=question,
+            history=parsed_history,
+        )
+
+        return {
+            "filename": file.filename,
+            "answer": answer,
         }
 
     except HTTPException:

@@ -47,26 +47,21 @@ Extracts text from an uploaded PDF via PyMuPDF and generates structured study no
 
 ---
 
-## 3. Chat with PDF (Planned / Working)
+## 3. Chat with PDF (Working)
 
-### `POST /api/v1/chat`
+### `POST /chat-pdf` (Portfolio Active) / `POST /api/v1/chat` (Planned Cloud)
 Answers user questions grounded in a specific PDF's content.
 
-**Request (`application/json`):**
-```json
-{
-  "document_id": "doc_12345",
-  "question": "What is the difference between a process and a thread?",
-  "history": []
-}
-```
+**Implemented Multipart Request (`POST /chat-pdf`):**
+- `file`: PDF file (required)
+- `question`: Student question string (required)
+- `history`: JSON-encoded array of `{ "role": "user" | "assistant", "text": "..." }` (optional, default `"[]"`)
 
-**Response (`200 OK`):**
+**Implemented Response (`200 OK`):**
 ```json
 {
-  "document_id": "doc_12345",
-  "answer": "A process is an independent execution unit with its own memory space...",
-  "source_pages": [4, 5]
+  "filename": "Operating Systems Unit 2.pdf",
+  "answer": "A process is an independent execution unit with its own memory space..."
 }
 ```
 

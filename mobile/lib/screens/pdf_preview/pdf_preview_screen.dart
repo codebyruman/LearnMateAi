@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:pdfx/pdfx.dart';
 import '../../services/document_storage_service.dart';
 import 'package:path_provider/path_provider.dart';
+import '../chat_pdf/chat_pdf_screen.dart';
 import '../study_notes/study_notes_screen.dart';
 
 class PdfPreviewScreen extends StatefulWidget {
@@ -70,6 +71,19 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
       context,
       MaterialPageRoute(
         builder: (context) => StudyNotesScreen(
+          documentId: widget.documentId,
+          filePath: widget.filePath,
+          fileName: widget.fileName,
+        ),
+      ),
+    );
+  }
+
+  void openChatPdf() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ChatPdfScreen(
           documentId: widget.documentId,
           filePath: widget.filePath,
           fileName: widget.fileName,
@@ -600,6 +614,15 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
             onPressed: showSearchDialog,
             icon: const Icon(Icons.search),
             tooltip: 'Search PDF',
+          ),
+
+          IconButton(
+            onPressed: openChatPdf,
+            tooltip: 'Chat with PDF',
+            icon: const Icon(
+              Icons.chat_bubble_outline_rounded,
+              color: Color(0xFF38BDF8),
+            ),
           ),
 
           IconButton(

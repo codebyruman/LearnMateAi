@@ -20,7 +20,7 @@ Development follows a **Portfolio-first, Production-later** strategy to deliver 
 - [x] Connect Flutter UI cleanly to live summarization endpoint with dedicated persistent AI Study Notes screen, loading/retry states, copy, and share.
 
 ## Phase 3: Active Learning Features (Planned)
-- [ ] **Chat with PDF:** Interactive Q&A grounded in document text.
+- [x] **Chat with PDF:** Interactive Q&A grounded in document text.
 - [ ] **AI Quiz Generator:** Multiple-choice quiz generation, scoring, and review.
 - [ ] **AI Flashcards:** Flip-card revision UI powered by Gemini.
 - [ ] **Study History:** Chronological log of reading, summaries, and quizzes.

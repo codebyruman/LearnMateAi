@@ -4,9 +4,10 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../core/constants/api_constants.dart';
+
 class AiSummaryService {
-  // Android emulator connects to the computer through this address.
-  static const String baseUrl = 'http://10.0.2.2:8000';
+  static const String baseUrl = ApiConstants.baseUrl;
 
   static Future<String> summarizePdf({
     required String filePath,

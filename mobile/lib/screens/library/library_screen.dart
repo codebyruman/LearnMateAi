@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import '../../services/pdf_service.dart';
 import '../../services/document_storage_service.dart';
+import '../chat_pdf/chat_pdf_screen.dart';
 import '../pdf_preview/pdf_preview_screen.dart';
 import '../study_notes/study_notes_screen.dart';
 
@@ -158,6 +159,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
       context,
       MaterialPageRoute(
         builder: (context) => StudyNotesScreen(
+          documentId: document.id,
+          filePath: document.path,
+          fileName: document.name,
+        ),
+      ),
+    );
+  }
+
+  // Opens Chat with PDF directly from Library.
+  void openChatPdf(SavedDocument document) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ChatPdfScreen(
           documentId: document.id,
           filePath: document.path,
           fileName: document.name,
@@ -387,23 +402,62 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           ),
                         ),
 
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'AI Study Notes',
-                              onPressed: () => openStudyNotes(document),
-                              icon: const Icon(
-                                Icons.auto_awesome,
-                                color: Color(0xFF8B5CF6),
+                        trailing: PopupMenuButton<String>(
+                          color: const Color(0xFF151827),
+                          icon: const Icon(
+                            Icons.more_vert_rounded,
+                            color: Color(0xFF94A3B8),
+                          ),
+                          onSelected: (action) {
+                            if (action == 'notes') {
+                              openStudyNotes(document);
+                            } else if (action == 'chat') {
+                              openChatPdf(document);
+                            } else if (action == 'delete') {
+                              removeDocument(document);
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(
+                              value: 'notes',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.auto_awesome,
+                                    color: Color(0xFF8B5CF6),
+                                    size: 20,
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text('AI Study Notes'),
+                                ],
                               ),
                             ),
-                            IconButton(
-                              tooltip: 'Delete PDF',
-                              onPressed: () => removeDocument(document),
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                color: Colors.redAccent,
+                            PopupMenuItem(
+                              value: 'chat',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    color: Color(0xFF38BDF8),
+                                    size: 20,
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text('Chat with PDF'),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: Colors.redAccent,
+                                    size: 20,
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text('Delete PDF'),
+                                ],
                               ),
                             ),
                           ],
