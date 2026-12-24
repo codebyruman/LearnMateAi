@@ -4,6 +4,7 @@ import '../../core/app_theme.dart';
 import '../../models/quiz_question.dart';
 import '../../services/ai_quiz_service.dart';
 import '../../services/quiz_storage_service.dart';
+import '../../services/study_history_service.dart';
 
 typedef PdfQuizGenerator = Future<List<QuizQuestion>> Function({
   required String filePath,
@@ -155,6 +156,12 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
     );
 
     await QuizStorageService.addAttempt(attempt);
+    await StudyHistoryService.logActivity(
+      documentId: widget.documentId,
+      documentTitle: widget.fileName,
+      activityType: 'quiz',
+      detail: 'Scored $score/${_questions.length} (${attempt.percentage}%)',
+    );
     final updatedAttempts = await QuizStorageService.getAttempts(
       widget.documentId,
     );

@@ -14,3 +14,4 @@
 ## 2026-12-24
 - Cleaned up duplicate `@app.post("/quiz-pdf")` route in `backend/main.py` and duplicate status line in `.gsd/ROADMAP.md`.
 - Completed Phase 3 Plan 3 (`REQ-06`): Implemented AI Flashcards (`POST /flashcards-pdf`, `generate_pdf_flashcards`, `Flashcard`, `FlashcardsStorageService`, `AiFlashcardsService`, `FlashcardsPdfScreen`, Library & Reader wiring, and `flashcards_pdf_test.dart`).
+- Completed Phase 3 Plan 4 (`REQ-07`): Implemented real persisted `StudyActivity` logging (`StudyHistoryService`), live `HistoryScreen`, live `HomeScreen` quick actions & recent activity, `activity_navigation.dart`, and `study_history_home_test.dart`. Phase 3 complete.

@@ -5,6 +5,7 @@ import '../../core/app_theme.dart';
 import '../../models/study_note.dart';
 import '../../services/ai_summary_service.dart';
 import '../../services/share_service.dart';
+import '../../services/study_history_service.dart';
 import '../../services/study_notes_storage_service.dart';
 
 typedef StudyNotesGenerator = Future<String> Function({
@@ -92,6 +93,12 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
       );
 
       await StudyNotesStorageService.saveNote(note);
+      await StudyHistoryService.logActivity(
+        documentId: widget.documentId,
+        documentTitle: widget.fileName,
+        activityType: 'summary',
+        detail: _note == null ? 'Generated study notes' : 'Regenerated study notes',
+      );
 
       if (!mounted) return;
       final wasRegenerating = _note != null;

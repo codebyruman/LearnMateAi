@@ -1,6 +1,6 @@
 # ROADMAP.md
 
-> **Current Phase**: Phase 3 — Active Learning & Live Dashboard
+> **Current Phase**: Phase 4 — Study Planner, Analytics & Profile
 > **Milestone**: v1.0 (Portfolio-Ready)
 
 ## Must-Haves (from SPEC)
@@ -23,12 +23,12 @@
 **Requirements**: REQ-03
 
 ### Phase 3: Active Learning & Live Dashboard
-**Status**: 🔄 In Progress
+**Status**: ✅ Complete
 **Objective**: Implement Chat with PDF, AI Quiz Generator, AI Flashcards, real persisted Study History, and wire Home screen quick actions/recent activity to live data.
 **Requirements**: REQ-04, REQ-05, REQ-06, REQ-07
 
 ### Phase 4: Study Planner, Analytics & Profile
-**Status**: ⬜ Not Started
+**Status**: 🔄 In Progress
 **Objective**: Implement Study Planner & scheduling, Learning Analytics, and functional My Profile settings/storage management.
 **Requirements**: REQ-08, REQ-09
 

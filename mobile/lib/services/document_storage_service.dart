@@ -2,12 +2,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_storage_service.dart';
 import 'flashcards_storage_service.dart';
 import 'quiz_storage_service.dart';
+import 'study_history_service.dart';
 import 'study_notes_storage_service.dart';
 
 /// Represents a PDF saved permanently in LearnMate AI.
@@ -45,6 +47,7 @@ class SavedDocument {
 
 class DocumentStorageService {
   static const String _documentsKey = 'saved_documents';
+  static final ValueNotifier<int> documentsVersion = ValueNotifier<int>(0);
 
   /// Returns the folder where LearnMate AI stores its PDFs.
   static Future<Directory> _getDocumentsDirectory() async {
@@ -93,6 +96,7 @@ class DocumentStorageService {
     documents.add(jsonEncode(document.toJson()));
 
     await preferences.setStringList(_documentsKey, documents);
+    documentsVersion.value++;
 
     return document;
   }
@@ -208,5 +212,9 @@ class DocumentStorageService {
     await QuizStorageService.deleteQuizDataForDocument(documentId);
 
     await FlashcardsStorageService.deleteFlashcardsForDocument(documentId);
+
+    await StudyHistoryService.deleteActivitiesForDocument(documentId);
+
+    documentsVersion.value++;
   }
 }

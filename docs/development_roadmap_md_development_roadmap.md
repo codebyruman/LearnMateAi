@@ -23,7 +23,7 @@ Development follows a **Portfolio-first, Production-later** strategy to deliver 
 - [x] **Chat with PDF:** Interactive Q&A grounded in document text.
 - [x] **AI Quiz Generator:** Multiple-choice quiz generation, scoring, and review.
 - [x] **AI Flashcards:** Flip-card revision UI powered by Gemini.
-- [ ] **Study History:** Chronological log of reading, summaries, and quizzes.
+- [x] **Study History:** Chronological log of reading, summaries, and quizzes.
 
 ## Phase 4: Planning & Analytics (Planned)
 - [ ] **Study Planner:** Schedule revision sessions and track exam deadlines.

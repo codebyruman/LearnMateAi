@@ -5,6 +5,7 @@ import '../../core/app_theme.dart';
 import '../../models/chat_message.dart';
 import '../../services/ai_chat_service.dart';
 import '../../services/chat_storage_service.dart';
+import '../../services/study_history_service.dart';
 
 typedef PdfQuestionAsker = Future<String> Function({
   required String filePath,
@@ -137,6 +138,12 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
       });
 
       await ChatStorageService.saveMessages(widget.documentId, _messages);
+      await StudyHistoryService.logActivity(
+        documentId: widget.documentId,
+        documentTitle: widget.fileName,
+        activityType: 'chat',
+        detail: question,
+      );
       _scrollToBottom();
     } catch (error) {
       if (!mounted) return;

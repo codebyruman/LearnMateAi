@@ -5,4 +5,6 @@
 - [x] Review and approve `docs/PROJECT_AUDIT.md`
 - [x] Phase 1: Foundation stabilization
 - [x] Phase 2: Dedicated AI Study Notes experience
-- [ ] Phase 3: Plan and implement Chat with PDF, AI Quiz, AI Flashcards, and Study History (`/plan 3`)
+- [x] Phase 3: Chat with PDF, AI Quiz, AI Flashcards, and Study History & Live Home Dashboard
+- [ ] Phase 4: Study Planner, Learning Analytics, and My Profile (`/plan 4`)
+- [ ] Phase 5: Production Deployment & Hardening

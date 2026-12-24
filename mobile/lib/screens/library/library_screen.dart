@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import '../../services/pdf_service.dart';
 import '../../services/document_storage_service.dart';
+import '../../services/study_history_service.dart';
 import '../chat_pdf/chat_pdf_screen.dart';
 import '../flashcards_pdf/flashcards_pdf_screen.dart';
 import '../pdf_preview/pdf_preview_screen.dart';
@@ -143,6 +144,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   // Opens a permanently saved PDF.
   void openDocument(SavedDocument document) {
+    StudyHistoryService.logActivity(
+      documentId: document.id,
+      documentTitle: document.name,
+      activityType: 'read',
+      detail: 'Opened PDF',
+    );
     Navigator.push(
       context,
       MaterialPageRoute(

@@ -18,9 +18,14 @@ class _MainNavigationState extends State<MainNavigation> {
   int selectedIndex = 0;
 
   // Screens displayed by the navigation bar
-
-  final List<Widget> screens = [
-    const HomeScreen(),
+  late final List<Widget> screens = [
+    HomeScreen(
+      onNavigateTab: (index) {
+        setState(() {
+          selectedIndex = index;
+        });
+      },
+    ),
     const LibraryScreen(),
     const HistoryScreen(),
     const ProfileScreen(),

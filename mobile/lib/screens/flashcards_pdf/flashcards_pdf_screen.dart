@@ -4,6 +4,7 @@ import '../../core/app_theme.dart';
 import '../../models/flashcard.dart';
 import '../../services/ai_flashcards_service.dart';
 import '../../services/flashcards_storage_service.dart';
+import '../../services/study_history_service.dart';
 
 typedef PdfFlashcardsGenerator = Future<List<Flashcard>> Function({
   required String documentId,
@@ -85,6 +86,12 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
       }
 
       await FlashcardsStorageService.saveFlashcards(widget.documentId, cards);
+      await StudyHistoryService.logActivity(
+        documentId: widget.documentId,
+        documentTitle: widget.fileName,
+        activityType: 'flashcards',
+        detail: 'Generated ${cards.length} flashcards',
+      );
 
       if (!mounted) return;
       setState(() {
