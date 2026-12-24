@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pdf_service import extract_pdf_text
 from ai_service import (
     answer_pdf_question,
+    generate_pdf_flashcards,
     generate_pdf_quiz,
     generate_pdf_summary,
 )
@@ -72,57 +73,6 @@ async def summarize_pdf(file: UploadFile = File(...)):
         return {
             "filename": file.filename,
             "summary": summary
-        }
-
-    except HTTPException:
-        raise
-
-    except ValueError as error:
-        raise HTTPException(
-            status_code=422,
-            detail=str(error)
-        )
-
-    except RuntimeError as error:
-        raise HTTPException(
-            status_code=502,
-            detail=str(error)
-        )
-
-    except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"An unexpected error occurred: {error}"
-        )
-
-    finally:
-        await file.close()
-
-
-@app.post("/quiz-pdf")
-async def quiz_pdf(
-    file: UploadFile = File(...),
-    num_questions: int = Form(5),
-    difficulty: str = Form("medium"),
-):
-    try:
-        if num_questions < 1 or num_questions > 20:
-            raise HTTPException(
-                status_code=400,
-                detail="num_questions must be between 1 and 20."
-            )
-
-        extracted_text = await _read_uploaded_pdf_text(file)
-        questions = generate_pdf_quiz(
-            pdf_text=extracted_text,
-            num_questions=num_questions,
-            difficulty=difficulty,
-        )
-
-        return {
-            "filename": file.filename,
-            "difficulty": difficulty.strip().lower() or "medium",
-            "questions": questions,
         }
 
     except HTTPException:
@@ -231,6 +181,54 @@ async def quiz_pdf(
             "filename": file.filename,
             "difficulty": difficulty.strip().lower() or "medium",
             "questions": questions,
+        }
+
+    except HTTPException:
+        raise
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error)
+        )
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=str(error)
+        )
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"An unexpected error occurred: {error}"
+        )
+
+    finally:
+        await file.close()
+
+
+@app.post("/flashcards-pdf")
+async def flashcards_pdf(
+    file: UploadFile = File(...),
+    count: int = Form(10),
+):
+    try:
+        if count < 1 or count > 25:
+            raise HTTPException(
+                status_code=400,
+                detail="count must be between 1 and 25."
+            )
+
+        extracted_text = await _read_uploaded_pdf_text(file)
+        flashcards = generate_pdf_flashcards(
+            pdf_text=extracted_text,
+            count=count,
+        )
+
+        return {
+            "filename": file.filename,
+            "flashcards": flashcards,
         }
 
     except HTTPException:

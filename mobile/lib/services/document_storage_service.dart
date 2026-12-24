@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_storage_service.dart';
+import 'flashcards_storage_service.dart';
 import 'quiz_storage_service.dart';
 import 'study_notes_storage_service.dart';
 
@@ -205,5 +206,7 @@ class DocumentStorageService {
     await ChatStorageService.clearChatForDocument(documentId);
 
     await QuizStorageService.deleteQuizDataForDocument(documentId);
+
+    await FlashcardsStorageService.deleteFlashcardsForDocument(documentId);
   }
 }

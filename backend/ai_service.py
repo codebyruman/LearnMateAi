@@ -240,3 +240,63 @@ PDF CONTENT:
         raise RuntimeError("No valid quiz questions could be parsed from AI output.")
 
     return validated
+
+
+def generate_pdf_flashcards(
+    pdf_text: str,
+    count: int = 10,
+) -> list[dict]:
+    """
+    Generate front/back revision flashcards grounded strictly in PDF text.
+    """
+    context_text = _prepare_pdf_context(pdf_text)
+    card_count = max(3, min(20, count))
+
+    prompt = f"""
+You are LearnMate AI, a study flashcard creator for active recall.
+
+Create exactly {card_count} high-yield flashcards based ONLY on the PDF content below.
+
+Return valid JSON as an object with a "flashcards" array. Each item must have:
+- "id": string (e.g., "fc1")
+- "front": concise question, term, or prompt (1-2 sentences max)
+- "back": clear, memorable answer or explanation grounded in the PDF
+
+PDF CONTENT:
+{context_text}
+"""
+
+    raw = _call_gemini(
+        prompt,
+        "Gemini flashcard generation failed",
+        response_mime_type="application/json",
+    )
+
+    try:
+        payload = _parse_json_payload(raw)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("AI returned invalid flashcards JSON.") from error
+
+    items = payload.get("flashcards") if isinstance(payload, dict) else payload
+    if not isinstance(items, list):
+        raise RuntimeError("AI response did not contain a flashcards list.")
+
+    validated = []
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            continue
+        front = str(item.get("front", "")).strip()
+        back = str(item.get("back", "")).strip()
+        if front and back:
+            validated.append(
+                {
+                    "id": str(item.get("id") or f"fc{idx}"),
+                    "front": front,
+                    "back": back,
+                }
+            )
+
+    if not validated:
+        raise RuntimeError("No valid flashcards could be parsed from AI output.")
+
+    return validated

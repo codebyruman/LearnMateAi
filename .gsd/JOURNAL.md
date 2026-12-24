@@ -10,3 +10,7 @@
 ## 2026-12-23
 - Completed Phase 3 Plan 1 (`REQ-04`): Implemented Chat with PDF (`POST /chat-pdf`, `answer_pdf_question`, `backend/test_api.py`, `ApiConstants`, `ChatMessage`, `ChatStorageService`, `AiChatService`, `ChatPdfScreen`, Library & Reader entry points, and `chat_pdf_test.dart`).
 - Completed Phase 3 Plan 2 (`REQ-05`): Implemented AI Quiz Generator (`POST /quiz-pdf`, `generate_pdf_quiz`, `QuizQuestion`/`QuizAttempt`, `QuizStorageService`, `AiQuizService`, `QuizPdfScreen`, Library & Reader entry points, and `quiz_pdf_test.dart`).
+
+## 2026-12-24
+- Cleaned up duplicate `@app.post("/quiz-pdf")` route in `backend/main.py` and duplicate status line in `.gsd/ROADMAP.md`.
+- Completed Phase 3 Plan 3 (`REQ-06`): Implemented AI Flashcards (`POST /flashcards-pdf`, `generate_pdf_flashcards`, `Flashcard`, `FlashcardsStorageService`, `AiFlashcardsService`, `FlashcardsPdfScreen`, Library & Reader wiring, and `flashcards_pdf_test.dart`).

@@ -6,6 +6,7 @@ import 'package:pdfx/pdfx.dart';
 import '../../services/document_storage_service.dart';
 import 'package:path_provider/path_provider.dart';
 import '../chat_pdf/chat_pdf_screen.dart';
+import '../flashcards_pdf/flashcards_pdf_screen.dart';
 import '../quiz_pdf/quiz_pdf_screen.dart';
 import '../study_notes/study_notes_screen.dart';
 
@@ -98,6 +99,19 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
       context,
       MaterialPageRoute(
         builder: (context) => QuizPdfScreen(
+          documentId: widget.documentId,
+          filePath: widget.filePath,
+          fileName: widget.fileName,
+        ),
+      ),
+    );
+  }
+
+  void openFlashcardsPdf() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => FlashcardsPdfScreen(
           documentId: widget.documentId,
           filePath: widget.filePath,
           fileName: widget.fileName,
@@ -631,30 +645,71 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
           ),
 
           IconButton(
-            onPressed: openQuizPdf,
-            tooltip: 'AI Quiz',
-            icon: const Icon(
-              Icons.quiz_outlined,
-              color: Color(0xFFFBBF24),
-            ),
-          ),
-
-          IconButton(
-            onPressed: openChatPdf,
-            tooltip: 'Chat with PDF',
-            icon: const Icon(
-              Icons.chat_bubble_outline_rounded,
-              color: Color(0xFF38BDF8),
-            ),
-          ),
-
-          IconButton(
             onPressed: openStudyNotes,
             tooltip: 'AI Study Notes',
             icon: const Icon(
               Icons.auto_awesome,
               color: Color(0xFF8B5CF6),
             ),
+          ),
+
+          PopupMenuButton<String>(
+            tooltip: 'More AI Tools',
+            color: const Color(0xFF151827),
+            icon: const Icon(Icons.more_vert_rounded),
+            onSelected: (action) {
+              if (action == 'chat') {
+                openChatPdf();
+              } else if (action == 'quiz') {
+                openQuizPdf();
+              } else if (action == 'flashcards') {
+                openFlashcardsPdf();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'chat',
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      color: Color(0xFF38BDF8),
+                      size: 20,
+                    ),
+                    SizedBox(width: 10),
+                    Text('Chat with PDF'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'quiz',
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.quiz_outlined,
+                      color: Color(0xFFFBBF24),
+                      size: 20,
+                    ),
+                    SizedBox(width: 10),
+                    Text('AI Quiz'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'flashcards',
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.style_rounded,
+                      color: Color(0xFF38BDF8),
+                      size: 20,
+                    ),
+                    SizedBox(width: 10),
+                    Text('AI Flashcards'),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
 

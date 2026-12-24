@@ -1,0 +1,48 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/flashcard.dart';
+
+/// Persists generated flashcards and mastery progress per PDF document.
+class FlashcardsStorageService {
+  static String _cardsKey(String documentId) => 'flashcards_$documentId';
+
+  static Future<List<Flashcard>> getFlashcards(String documentId) async {
+    final preferences = await SharedPreferences.getInstance();
+    final raw = preferences.getString(_cardsKey(documentId));
+    if (raw == null || raw.isEmpty) return [];
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (item) => Flashcard.fromJson(
+              item,
+              fallbackDocumentId: documentId,
+            ),
+          )
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveFlashcards(
+    String documentId,
+    List<Flashcard> flashcards,
+  ) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(
+      _cardsKey(documentId),
+      jsonEncode(flashcards.map((c) => c.toJson()).toList()),
+    );
+  }
+
+  static Future<void> deleteFlashcardsForDocument(String documentId) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(_cardsKey(documentId));
+  }
+}

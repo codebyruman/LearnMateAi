@@ -1,0 +1,556 @@
+import 'package:flutter/material.dart';
+
+import '../../core/app_theme.dart';
+import '../../models/flashcard.dart';
+import '../../services/ai_flashcards_service.dart';
+import '../../services/flashcards_storage_service.dart';
+
+typedef PdfFlashcardsGenerator = Future<List<Flashcard>> Function({
+  required String documentId,
+  required String filePath,
+  int count,
+});
+
+/// Interactive flip-card revision screen linked to a saved PDF document.
+class FlashcardsPdfScreen extends StatefulWidget {
+  final String documentId;
+  final String filePath;
+  final String fileName;
+  final PdfFlashcardsGenerator generateFlashcards;
+
+  const FlashcardsPdfScreen({
+    super.key,
+    required this.documentId,
+    required this.filePath,
+    required this.fileName,
+    this.generateFlashcards = AiFlashcardsService.generateFlashcards,
+  });
+
+  @override
+  State<FlashcardsPdfScreen> createState() => _FlashcardsPdfScreenState();
+}
+
+class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
+  List<Flashcard> _cards = [];
+  bool _isLoadingSaved = true;
+  bool _isGenerating = false;
+  String? _errorMessage;
+
+  int _selectedCount = 10;
+  int _currentIndex = 0;
+  bool _showBack = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedCards();
+  }
+
+  Future<void> _loadSavedCards() async {
+    try {
+      final saved = await FlashcardsStorageService.getFlashcards(
+        widget.documentId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _cards = saved;
+        _isLoadingSaved = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingSaved = false;
+        _errorMessage = _formatError(error);
+      });
+    }
+  }
+
+  Future<void> _generateCards() async {
+    if (_isGenerating) return;
+
+    setState(() {
+      _isGenerating = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final cards = await widget.generateFlashcards(
+        documentId: widget.documentId,
+        filePath: widget.filePath,
+        count: _selectedCount,
+      );
+
+      if (cards.isEmpty) {
+        throw Exception('No flashcards were generated. Please try again.');
+      }
+
+      await FlashcardsStorageService.saveFlashcards(widget.documentId, cards);
+
+      if (!mounted) return;
+      setState(() {
+        _cards = cards;
+        _currentIndex = 0;
+        _showBack = false;
+        _isGenerating = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      final formatted = _formatError(error);
+      if (_cards.isNotEmpty) {
+        setState(() => _isGenerating = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Regeneration failed: $formatted'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      } else {
+        setState(() {
+          _isGenerating = false;
+          _errorMessage = formatted;
+        });
+      }
+    }
+  }
+
+  Future<void> _toggleMastered() async {
+    if (_cards.isEmpty) return;
+    final current = _cards[_currentIndex];
+    final updated = current.copyWith(isMastered: !current.isMastered);
+    final updatedList = List<Flashcard>.from(_cards);
+    updatedList[_currentIndex] = updated;
+
+    setState(() {
+      _cards = updatedList;
+    });
+
+    await FlashcardsStorageService.saveFlashcards(
+      widget.documentId,
+      updatedList,
+    );
+  }
+
+  void _shuffleCards() {
+    if (_cards.length <= 1) return;
+    final shuffled = List<Flashcard>.from(_cards)..shuffle();
+    setState(() {
+      _cards = shuffled;
+      _currentIndex = 0;
+      _showBack = false;
+    });
+  }
+
+  void _goToCard(int index) {
+    setState(() {
+      _currentIndex = index;
+      _showBack = false;
+    });
+  }
+
+  String _formatError(Object error) {
+    final raw = error.toString();
+    return raw.startsWith('Exception: ') ? raw.substring(11) : raw;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.background,
+      appBar: AppBar(
+        backgroundColor: AppTheme.surface,
+        foregroundColor: Colors.white,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'AI Flashcards',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            Text(
+              widget.fileName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF94A3B8),
+              ),
+            ),
+          ],
+        ),
+        actions: _cards.isNotEmpty && !_isGenerating
+            ? [
+                IconButton(
+                  tooltip: 'Shuffle Cards',
+                  onPressed: _shuffleCards,
+                  icon: const Icon(Icons.shuffle_rounded),
+                ),
+                IconButton(
+                  tooltip: 'Regenerate Flashcards',
+                  onPressed: _generateCards,
+                  icon: const Icon(
+                    Icons.refresh_rounded,
+                    color: AppTheme.secondary,
+                  ),
+                ),
+              ]
+            : null,
+      ),
+      body: SafeArea(child: _buildBody()),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_isLoadingSaved) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppTheme.primary),
+      );
+    }
+
+    if (_isGenerating && _cards.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: AppTheme.primary),
+              SizedBox(height: 20),
+              Text(
+                'Creating active-recall flashcards from your PDF...',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(0xFFF8FAFC),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_errorMessage != null && _cards.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline_rounded,
+                color: Colors.redAccent,
+                size: 56,
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Could Not Generate Flashcards',
+                style: TextStyle(
+                  color: Color(0xFFF8FAFC),
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                _errorMessage!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton.icon(
+                onPressed: _generateCards,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Retry'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primary,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_cards.isEmpty) {
+      return _buildSetupView();
+    }
+
+    return _buildDeckView();
+  }
+
+  Widget _buildSetupView() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: AppTheme.secondary.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.style_rounded,
+                    color: AppTheme.secondary,
+                    size: 46,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Active Recall Flashcards',
+                  style: TextStyle(
+                    color: Color(0xFFF8FAFC),
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Generate front/back revision cards from this PDF and track what you have mastered.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 28),
+          const Text(
+            'Deck Size',
+            style: TextStyle(
+              color: Color(0xFFF8FAFC),
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            children: [5, 10, 15].map((count) {
+              final selected = _selectedCount == count;
+              return ChoiceChip(
+                label: Text('$count Cards'),
+                selected: selected,
+                selectedColor: AppTheme.primary,
+                backgroundColor: AppTheme.surface,
+                labelStyle: TextStyle(
+                  color: selected ? Colors.white : const Color(0xFF94A3B8),
+                ),
+                onSelected: (_) {
+                  setState(() => _selectedCount = count);
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 28),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _generateCards,
+              icon: const Icon(Icons.auto_awesome),
+              label: const Text('Generate Flashcards'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDeckView() {
+    final card = _cards[_currentIndex];
+    final masteredCount = _cards.where((c) => c.isMastered).length;
+    final progress = (_currentIndex + 1) / _cards.length;
+
+    return Column(
+      children: [
+        if (_isGenerating)
+          const LinearProgressIndicator(
+            color: AppTheme.primary,
+            backgroundColor: AppTheme.surface,
+          ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Card ${_currentIndex + 1} of ${_cards.length}',
+                      style: const TextStyle(
+                        color: AppTheme.secondary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      'Mastered $masteredCount / ${_cards.length}',
+                      style: const TextStyle(
+                        color: Color(0xFF22C55E),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                LinearProgressIndicator(
+                  value: progress,
+                  backgroundColor: AppTheme.surface,
+                  color: AppTheme.primary,
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                const SizedBox(height: 24),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _showBack = !_showBack),
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      child: Container(
+                        key: ValueKey('${card.id}_$_showBack'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surface,
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(
+                            color: (_showBack
+                                    ? AppTheme.secondary
+                                    : AppTheme.primary)
+                                .withValues(alpha: 0.45),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              _showBack ? 'ANSWER' : 'QUESTION / TERM',
+                              style: TextStyle(
+                                color: _showBack
+                                    ? AppTheme.secondary
+                                    : AppTheme.primary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Flexible(
+                              child: SingleChildScrollView(
+                                child: Text(
+                                  _showBack ? card.back : card.front,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Color(0xFFF8FAFC),
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.45,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            const Text(
+                              'Tap card to flip',
+                              style: TextStyle(
+                                color: Color(0xFF64748B),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _toggleMastered,
+                    icon: Icon(
+                      card.isMastered
+                          ? Icons.check_circle_rounded
+                          : Icons.check_circle_outline_rounded,
+                      color: card.isMastered
+                          ? const Color(0xFF22C55E)
+                          : const Color(0xFF94A3B8),
+                    ),
+                    label: Text(
+                      card.isMastered ? 'Mastered' : 'Mark as Mastered',
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: card.isMastered
+                          ? const Color(0xFF22C55E)
+                          : Colors.white,
+                      side: BorderSide(
+                        color: card.isMastered
+                            ? const Color(0xFF22C55E)
+                            : const Color(0xFF334155),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _currentIndex > 0
+                            ? () => _goToCard(_currentIndex - 1)
+                            : null,
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        label: const Text('Previous'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: _currentIndex + 1 < _cards.length
+                            ? () => _goToCard(_currentIndex + 1)
+                            : null,
+                        icon: const Icon(Icons.arrow_forward_rounded),
+                        label: const Text('Next'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

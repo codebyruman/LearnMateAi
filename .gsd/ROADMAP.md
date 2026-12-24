@@ -24,7 +24,6 @@
 
 ### Phase 3: Active Learning & Live Dashboard
 **Status**: 🔄 In Progress
-**Status**: ⬜ Not Started
 **Objective**: Implement Chat with PDF, AI Quiz Generator, AI Flashcards, real persisted Study History, and wire Home screen quick actions/recent activity to live data.
 **Requirements**: REQ-04, REQ-05, REQ-06, REQ-07
 

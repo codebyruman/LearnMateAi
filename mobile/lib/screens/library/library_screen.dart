@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/pdf_service.dart';
 import '../../services/document_storage_service.dart';
 import '../chat_pdf/chat_pdf_screen.dart';
+import '../flashcards_pdf/flashcards_pdf_screen.dart';
 import '../pdf_preview/pdf_preview_screen.dart';
 import '../quiz_pdf/quiz_pdf_screen.dart';
 import '../study_notes/study_notes_screen.dart';
@@ -188,6 +189,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
       context,
       MaterialPageRoute(
         builder: (context) => QuizPdfScreen(
+          documentId: document.id,
+          filePath: document.path,
+          fileName: document.name,
+        ),
+      ),
+    );
+  }
+
+  // Opens AI Flashcards directly from Library.
+  void openFlashcardsPdf(SavedDocument document) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => FlashcardsPdfScreen(
           documentId: document.id,
           filePath: document.path,
           fileName: document.name,
@@ -430,6 +445,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               openChatPdf(document);
                             } else if (action == 'quiz') {
                               openQuizPdf(document);
+                            } else if (action == 'flashcards') {
+                              openFlashcardsPdf(document);
                             } else if (action == 'delete') {
                               removeDocument(document);
                             }
@@ -474,6 +491,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                   ),
                                   SizedBox(width: 10),
                                   Text('AI Quiz'),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'flashcards',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.style_rounded,
+                                    color: Color(0xFF38BDF8),
+                                    size: 20,
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text('AI Flashcards'),
                                 ],
                               ),
                             ),

@@ -96,23 +96,19 @@ Generates practice multiple-choice questions from a document.
 
 ---
 
-## 5. AI Flashcards Generator (Planned)
+## 5. AI Flashcards Generator (Working)
 
-### `POST /api/v1/flashcards/generate`
+### `POST /flashcards-pdf` (Portfolio Active) / `POST /api/v1/flashcards/generate` (Planned Cloud)
 Generates front/back flashcards for quick revision.
 
-**Request (`application/json`):**
-```json
-{
-  "document_id": "doc_12345",
-  "count": 10
-}
-```
+**Implemented Multipart Request (`POST /flashcards-pdf`):**
+- `file`: PDF file (required)
+- `count`: Integer (`1`–`25`, optional, default `10`)
 
-**Response (`200 OK`):**
+**Implemented Response (`200 OK`):**
 ```json
 {
-  "document_id": "doc_12345",
+  "filename": "Operating Systems Unit 2.pdf",
   "flashcards": [
     {
       "id": "fc_001",

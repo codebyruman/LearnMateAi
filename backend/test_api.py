@@ -88,6 +88,39 @@ class BackendApiTests(unittest.TestCase):
         mock_extract.assert_called_once()
         mock_quiz.assert_called_once()
 
+    def test_flashcards_pdf_rejects_invalid_count(self) -> None:
+        response = self.client.post(
+            "/flashcards-pdf",
+            files={"file": ("os.pdf", b"%PDF-1.4", "application/pdf")},
+            data={"count": "0"},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    @patch(
+        "main.generate_pdf_flashcards",
+        return_value=[
+            {
+                "id": "fc1",
+                "front": "Define Deadlock.",
+                "back": "Processes waiting indefinitely for resources held by each other.",
+            }
+        ],
+    )
+    @patch("main.extract_pdf_text", return_value="--- Page 1 ---\nDeadlocks")
+    def test_flashcards_pdf_success(self, mock_extract, mock_cards) -> None:
+        response = self.client.post(
+            "/flashcards-pdf",
+            files={"file": ("os.pdf", b"%PDF-1.4", "application/pdf")},
+            data={"count": "10"},
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["filename"], "os.pdf")
+        self.assertEqual(len(body["flashcards"]), 1)
+        self.assertEqual(body["flashcards"][0]["front"], "Define Deadlock.")
+        mock_extract.assert_called_once()
+        mock_cards.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
