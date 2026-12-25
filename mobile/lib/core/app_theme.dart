@@ -19,12 +19,33 @@ class AppTheme {
   static const Color textSubtle = Color(0xFF64748B);
   static const Color borderSubtle = border;
 
+  /// Shared deep-navy canvas with subtle upper purple/blue ambient wash.
+  static BoxDecoration get ambientBackgroundDecoration => BoxDecoration(
+        color: background,
+        gradient: RadialGradient(
+          center: const Alignment(-0.75, -0.85),
+          radius: 1.35,
+          colors: [
+            primary.withValues(alpha: 0.11),
+            secondary.withValues(alpha: 0.05),
+            background,
+          ],
+          stops: const [0.0, 0.42, 1.0],
+        ),
+      );
+
   static ThemeData darkTheme = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     scaffoldBackgroundColor: background,
     cardColor: surface,
     dividerColor: border,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: surfaceElevated,
+      foregroundColor: textMain,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+    ),
     colorScheme: const ColorScheme.dark(
       primary: primary,
       secondary: secondary,

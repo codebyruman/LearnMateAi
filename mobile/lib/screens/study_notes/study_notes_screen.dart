@@ -208,8 +208,11 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
-        backgroundColor: AppTheme.surface,
+        backgroundColor: AppTheme.surfaceElevated,
         foregroundColor: AppTheme.textMain,
+        shape: const Border(
+          bottom: BorderSide(color: AppTheme.border, width: 1),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -270,11 +273,14 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
                 ),
               ],
       ),
-      body: SafeArea(
-        child: AnimatedSwitcher(
-          duration:
-              reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
-          child: _buildBody(),
+      body: DecoratedBox(
+        decoration: AppTheme.ambientBackgroundDecoration,
+        child: SafeArea(
+          child: AnimatedSwitcher(
+            duration:
+                reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
+            child: _buildBody(),
+          ),
         ),
       ),
     );

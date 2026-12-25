@@ -315,12 +315,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
             .toList();
 
     return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+      body: DecoratedBox(
+        decoration: AppTheme.ambientBackgroundDecoration,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
               const Text(
                 'My Library',
                 style: TextStyle(
@@ -351,8 +353,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: AppTheme.primary.withValues(alpha: 0.16),
+                        color: Color.alphaBlend(
+                          AppTheme.primary.withValues(alpha: 0.14),
+                          AppTheme.surfaceElevated,
+                        ),
                         borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppTheme.primary.withValues(alpha: 0.35),
+                        ),
                       ),
                       child: const Icon(
                         Icons.folder_rounded,
@@ -482,6 +490,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

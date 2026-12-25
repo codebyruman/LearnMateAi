@@ -116,9 +116,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     return Scaffold(
       backgroundColor: AppTheme.background,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      body: DecoratedBox(
+        decoration: AppTheme.ambientBackgroundDecoration,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -168,8 +170,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: AppTheme.primary.withValues(alpha: 0.16),
+                        color: Color.alphaBlend(
+                          AppTheme.primary.withValues(alpha: 0.14),
+                          AppTheme.surfaceElevated,
+                        ),
                         borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppTheme.primary.withValues(alpha: 0.35),
+                        ),
                       ),
                       child: const Icon(
                         Icons.history_rounded,
@@ -307,6 +315,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

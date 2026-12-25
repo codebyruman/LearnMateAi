@@ -651,8 +651,11 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
           appBar: _isFocusMode
               ? null
               : AppBar(
-                  backgroundColor: AppTheme.surface,
+                  backgroundColor: AppTheme.surfaceElevated,
                   foregroundColor: AppTheme.textMain,
+                  shape: const Border(
+                    bottom: BorderSide(color: AppTheme.border, width: 1),
+                  ),
                   title: Text(
                     widget.fileName,
                     maxLines: 1,
@@ -741,14 +744,16 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
           floatingActionButton: _isFocusMode
               ? FloatingActionButton.small(
                   tooltip: 'Exit Focus Mode',
-                  backgroundColor: AppTheme.surface,
+                  backgroundColor: AppTheme.surfaceElevated,
                   foregroundColor: AppTheme.textMain,
                   onPressed: () => setState(() => _isFocusMode = false),
                   child: const Icon(Icons.fullscreen_exit_rounded),
                 )
               : null,
-          body: Column(
-            children: [
+          body: DecoratedBox(
+            decoration: AppTheme.ambientBackgroundDecoration,
+            child: Column(
+              children: [
               if (isSearching) ...[
                 const LinearProgressIndicator(
                   color: AppTheme.primary,
@@ -880,9 +885,9 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                     vertical: 8,
                   ),
                   decoration: const BoxDecoration(
-                    color: AppTheme.surface,
+                    color: AppTheme.surfaceElevated,
                     border: Border(
-                      top: BorderSide(color: Color(0xFF252A3D), width: 1),
+                      top: BorderSide(color: AppTheme.border, width: 1),
                     ),
                   ),
                   child: SafeArea(
@@ -898,6 +903,7 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                   ),
                 ),
             ],
+          ),
           ),
         ),
       ),
