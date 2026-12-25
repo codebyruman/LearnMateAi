@@ -1,10 +1,13 @@
-
 import 'dart:io';
-import 'package:syncfusion_flutter_pdf/pdf.dart' as sf;
+
 import 'package:flutter/material.dart';
-import 'package:pdfx/pdfx.dart';
-import '../../services/document_storage_service.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:pdfx/pdfx.dart';
+import 'package:syncfusion_flutter_pdf/pdf.dart' as sf;
+
+import '../../core/app_theme.dart';
+import '../../services/document_storage_service.dart';
 import '../chat_pdf/chat_pdf_screen.dart';
 import '../flashcards_pdf/flashcards_pdf_screen.dart';
 import '../quiz_pdf/quiz_pdf_screen.dart';
@@ -15,57 +18,85 @@ class PdfPreviewScreen extends StatefulWidget {
   final String fileName;
   final String documentId;
 
+  @visibleForTesting
+  final Widget? viewerOverride;
+
+  @visibleForTesting
+  final int? initialTotalPagesOverride;
+
   const PdfPreviewScreen({
     super.key,
     required this.filePath,
     required this.fileName,
     required this.documentId,
+    this.viewerOverride,
+    this.initialTotalPagesOverride,
   });
 
   @override
-  State<PdfPreviewScreen> createState() =>
-      _PdfPreviewScreenState();
+  State<PdfPreviewScreen> createState() => _PdfPreviewScreenState();
 }
 
 class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
-  late PdfControllerPinch pdfController;
+  PdfControllerPinch? pdfController;
 
   int currentPage = 1;
   int totalPages = 0;
+  double _zoomRatio = 1.0;
+
   // PDF search state
   String searchQuery = '';
-
   List<sf.MatchedItem> searchResults = [];
-
   bool isSearching = false;
   String? highlightedPdfPath;
-
   String? searchError;
   String? loadingError;
+
+  // Bookmarks state
   List<int> bookmarkedPages = [];
   bool isLoadingBookmarks = true;
+
+  // Redesigned reader chrome state
+  bool _showSecondaryToolbar = false;
+  bool _isFocusMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    if (widget.viewerOverride == null) {
+      debugPrint('PDF PATH: ${widget.filePath}');
+      pdfController = PdfControllerPinch(
+        document: PdfDocument.openFile(widget.filePath),
+      );
+    } else {
+      totalPages = widget.initialTotalPagesOverride ?? 5;
+    }
+
+    loadBookmarks();
+  }
 
   Future<void> loadBookmarks() async {
     try {
       final pages = await DocumentStorageService.getBookmarks(
         widget.documentId,
       );
-
       if (!mounted) return;
-
       setState(() {
         bookmarkedPages = pages;
         isLoadingBookmarks = false;
       });
     } catch (error) {
       debugPrint('Error loading bookmarks: $error');
-
       if (!mounted) return;
-
-      setState(() {
-        isLoadingBookmarks = false;
-      });
+      setState(() => isLoadingBookmarks = false);
     }
+  }
+
+  Duration _motionDuration(BuildContext context, int milliseconds) {
+    return MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : Duration(milliseconds: milliseconds);
   }
 
   void openStudyNotes() {
@@ -120,13 +151,9 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
     );
   }
 
-
-
-// TOGGLE PERMANENT BOOKMARK
   Future<void> toggleCurrentBookmark() async {
     try {
-      final isBookmarked =
-      await DocumentStorageService.toggleBookmark(
+      final isBookmarked = await DocumentStorageService.toggleBookmark(
         documentId: widget.documentId,
         pageNumber: currentPage,
       );
@@ -143,21 +170,92 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
         }
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isBookmarked
-                ? 'Page $currentPage bookmarked!'
-                : 'Bookmark removed!',
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              isBookmarked
+                  ? 'Page $currentPage bookmarked!'
+                  : 'Bookmark removed!',
+            ),
           ),
-        ),
-      );
+        );
     } catch (error) {
       debugPrint('Error updating bookmark: $error');
     }
   }
 
-// SEARCH INSIDE PDF
+  Future<void> _goToPage(int page) async {
+    if (page < 1 || (totalPages > 0 && page > totalPages)) return;
+    final controller = pdfController;
+    if (controller == null) {
+      setState(() => currentPage = page);
+      return;
+    }
+
+    final duration = _motionDuration(context, 350);
+    if (duration == Duration.zero) {
+      controller.jumpToPage(page);
+    } else {
+      await controller.animateToPage(
+        pageNumber: page,
+        duration: duration,
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  Future<void> _previousPage() async {
+    if (currentPage <= 1) return;
+    final controller = pdfController;
+    if (controller == null) {
+      setState(() => currentPage--);
+      return;
+    }
+    final duration = _motionDuration(context, 250);
+    if (duration == Duration.zero) {
+      controller.jumpToPage(currentPage - 1);
+    } else {
+      await controller.previousPage(
+        curve: Curves.ease,
+        duration: duration,
+      );
+    }
+  }
+
+  Future<void> _nextPage() async {
+    if (totalPages > 0 && currentPage >= totalPages) return;
+    final controller = pdfController;
+    if (controller == null) {
+      setState(() => currentPage++);
+      return;
+    }
+    final duration = _motionDuration(context, 250);
+    if (duration == Duration.zero) {
+      controller.jumpToPage(currentPage + 1);
+    } else {
+      await controller.nextPage(
+        curve: Curves.ease,
+        duration: duration,
+      );
+    }
+  }
+
+  Future<void> _showGoToPageDialog() async {
+    if (totalPages <= 1) return;
+    final pickedPage = await showDialog<int>(
+      context: context,
+      builder: (_) => _GoToPageDialog(
+        currentPage: currentPage,
+        totalPages: totalPages,
+      ),
+    );
+    if (pickedPage != null && mounted) {
+      await _goToPage(pickedPage);
+    }
+  }
 
   Future<void> searchInPdf(String query) async {
     sf.PdfDocument? document;
@@ -168,60 +266,40 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
     });
 
     try {
-      // Always read the original PDF, so old highlights don't accumulate.
       final pdfBytes = await File(widget.filePath).readAsBytes();
-
       document = sf.PdfDocument(inputBytes: pdfBytes);
 
-      // Find every occurrence of the searched text.
-      final results =
-      sf.PdfTextExtractor(document).findText([query]);
+      final results = sf.PdfTextExtractor(document).findText([query]);
 
-      // Draw a yellow highlight over every matching occurrence.
       for (final result in results) {
         final page = document.pages[result.pageIndex];
-
         page.graphics.save();
         page.graphics.setTransparency(0.4);
-
         page.graphics.drawRectangle(
           bounds: result.bounds,
           brush: sf.PdfBrushes.yellow,
         );
-
         page.graphics.restore();
       }
 
       if (!mounted) return;
 
-      // Create a temporary highlighted PDF only when matches exist.
       if (results.isNotEmpty) {
         final tempDirectory = await getTemporaryDirectory();
-
         document.fileStructure.incrementalUpdate = false;
-
         final highlightedBytes = await document.save();
 
         final highlightedFile = File(
           '${tempDirectory.path}/learnmate_highlighted_'
-              '${DateTime.now().microsecondsSinceEpoch}.pdf',
+          '${DateTime.now().microsecondsSinceEpoch}.pdf',
         );
 
         await highlightedFile.writeAsBytes(highlightedBytes);
 
         if (!mounted) return;
-
-        openPdfFile(
-          highlightedFile.path,
-          page: currentPage,
-        );
+        openPdfFile(highlightedFile.path, page: currentPage);
       } else if (highlightedPdfPath != null) {
-        // Return to the original PDF if the new search has no matches.
-
-        openPdfFile(
-          widget.filePath,
-          page: currentPage,
-        );
+        openPdfFile(widget.filePath, page: currentPage);
       }
 
       setState(() {
@@ -240,24 +318,30 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to highlight PDF: $e'),
-        ),
+        SnackBar(content: Text('Unable to highlight PDF: $e')),
       );
     } finally {
       document?.dispose();
     }
   }
 
+  void _clearHighlights() {
+    if (highlightedPdfPath != null) {
+      openPdfFile(widget.filePath, page: currentPage);
+    }
+    setState(() {
+      searchQuery = '';
+      searchResults = [];
+      searchError = null;
+    });
+  }
 
   Future<void> deleteTemporaryPdf(String? path) async {
     if (path == null) return;
-
     try {
       final file = File(path);
-
-      if (await file.exists()) {
-        await file.delete();
+      if (file.existsSync()) {
+        file.deleteSync();
         debugPrint('Temporary highlighted PDF deleted: $path');
       }
     } catch (e) {
@@ -265,178 +349,262 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
     }
   }
 
-
-
   void openPdfFile(String path, {int page = 1}) {
-    // Remember the old controller and temporary PDF.
     final oldController = pdfController;
     final oldHighlightedPath = highlightedPdfPath;
 
-    // Create a controller for the new PDF.
-    final newController = PdfControllerPinch(
-      document: PdfDocument.openFile(path),
-      initialPage: page,
-    );
+    final newController = widget.viewerOverride == null
+        ? PdfControllerPinch(
+            document: PdfDocument.openFile(path),
+            initialPage: page,
+          )
+        : null;
 
-    // Update the viewer.
     setState(() {
       pdfController = newController;
     });
 
-    // Remember the newly opened highlighted PDF, if any.
-    highlightedPdfPath =
-    path == widget.filePath ? null : path;
+    highlightedPdfPath = path == widget.filePath ? null : path;
 
-    // Dispose of the old controller before deleting its file.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      oldController.dispose();
-
+      oldController?.dispose();
       if (oldHighlightedPath != path) {
         deleteTemporaryPdf(oldHighlightedPath);
       }
     });
   }
 
-
-
-// SEARCH INPUT DIALOG
-
   Future<void> showSearchDialog() async {
-    final controller = TextEditingController();
+    final query = await showDialog<String>(
+      context: context,
+      builder: (_) => _SearchPdfDialog(initialQuery: searchQuery),
+    );
 
-    try {
-      final query = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) {
-          return AlertDialog(
-            title: const Text('Search PDF'),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: const InputDecoration(
-                hintText: 'Enter a word or phrase',
-              ),
-              onSubmitted: (value) {
-                Navigator.of(dialogContext).pop(value);
-              },
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.of(dialogContext).pop();
-                },
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () {
-                  Navigator.of(dialogContext).pop(controller.text);
-                },
-                child: const Text('Search'),
-              ),
-            ],
-          );
-        },
-      );
-
-      if (!mounted) return;
-
-      if (query != null && query.trim().isNotEmpty) {
-        await searchInPdf(query.trim());
-      }
-    } finally {
-      controller.dispose();
+    if (!mounted) return;
+    if (query != null && query.trim().isNotEmpty) {
+      await searchInPdf(query.trim());
     }
   }
 
-
   Future<void> showSearchResults() async {
+    int? selectedPage;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
+      builder: (sheetContext) {
+        return FocusScope(
+          autofocus: true,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: SizedBox(
+                height: MediaQuery.sizeOf(sheetContext).height * 0.55,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: AppTheme.textSubtle.withValues(alpha: 0.5),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Search results for "$searchQuery"',
+                      style: const TextStyle(
+                        color: AppTheme.textMain,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${searchResults.length} matches found',
+                      style: const TextStyle(color: AppTheme.textMuted),
+                    ),
+                    const SizedBox(height: 14),
+                    if (searchResults.isEmpty)
+                      const Expanded(
+                        child: Center(
+                          child: Text(
+                            'No matching text found.',
+                            style: TextStyle(color: AppTheme.textMuted),
+                          ),
+                        ),
+                      )
+                    else
+                      Expanded(
+                        child: ListView.separated(
+                          itemCount: searchResults.length,
+                          separatorBuilder: (_, _) =>
+                              const Divider(color: AppTheme.borderSubtle),
+                          itemBuilder: (context, index) {
+                            final result = searchResults[index];
+                            final pageNumber = result.pageIndex + 1;
+
+                            return ListTile(
+                              minTileHeight: 52,
+                              leading: const Icon(
+                                Icons.search_rounded,
+                                color: AppTheme.primary,
+                              ),
+                              title: Text(
+                                result.text,
+                                style: const TextStyle(color: AppTheme.textMain),
+                              ),
+                              subtitle: Text(
+                                'Page $pageNumber',
+                                style: const TextStyle(
+                                  color: AppTheme.textMuted,
+                                ),
+                              ),
+                              trailing: const Icon(
+                                Icons.arrow_forward_ios_rounded,
+                                color: AppTheme.secondary,
+                                size: 16,
+                              ),
+                              onTap: () {
+                                selectedPage = pageNumber;
+                                Navigator.pop(sheetContext);
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    if (!mounted || selectedPage == null) return;
+    await _goToPage(selectedPage!);
+  }
+
+  Future<void> zoomIn() async {
+    final controller = pdfController;
+    final currentZoom = controller?.zoomRatio ?? _zoomRatio;
+    if (currentZoom >= 5.0) return;
+
+    final nextZoom = (currentZoom * 1.2).clamp(1.0, 5.0).toDouble();
+    final scaleFactor = nextZoom / currentZoom;
+
+    setState(() => _zoomRatio = nextZoom);
+
+    if (controller == null) return;
+    final matrix = controller.value.clone()
+      ..scaleByDouble(scaleFactor, scaleFactor, scaleFactor, 1.0);
+    await controller.goTo(
+      destination: matrix,
+      duration: _motionDuration(context, 200),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  Future<void> zoomOut() async {
+    final controller = pdfController;
+    final currentZoom = controller?.zoomRatio ?? _zoomRatio;
+    if (currentZoom <= 1.0) return;
+
+    final nextZoom = (currentZoom / 1.2).clamp(1.0, 5.0).toDouble();
+    final scaleFactor = nextZoom / currentZoom;
+
+    setState(() => _zoomRatio = nextZoom);
+
+    if (controller == null) return;
+    final matrix = controller.value.clone()
+      ..scaleByDouble(scaleFactor, scaleFactor, scaleFactor, 1.0);
+    await controller.goTo(
+      destination: matrix,
+      duration: _motionDuration(context, 200),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  Future<void> showBookmarks() async {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     int? selectedPage;
 
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF151827),
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(20),
-        ),
-      ),
+      sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
       builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: SizedBox(
-              height: MediaQuery.of(sheetContext).size.height * 0.55,
+        final pages = List<int>.from(bookmarkedPages)..sort();
+
+        return FocusScope(
+          autofocus: true,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Search results for "$searchQuery"',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppTheme.textSubtle.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'My Bookmarks',
+                    style: TextStyle(
+                      color: AppTheme.textMain,
+                      fontSize: 20,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-
-                  const SizedBox(height: 8),
-
-                  Text(
-                    '${searchResults.length} matches found',
-                    style: const TextStyle(
-                      color: Color(0xFF94A3B8),
-                    ),
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  if (searchResults.isEmpty)
-                    const Expanded(
+                  const SizedBox(height: 12),
+                  if (pages.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
                       child: Center(
                         child: Text(
-                          'No matching text found.',
-                          style: TextStyle(
-                            color: Color(0xFF94A3B8),
-                          ),
+                          'No bookmarks yet.',
+                          style: TextStyle(color: AppTheme.textMuted),
                         ),
                       ),
                     )
                   else
-                    Expanded(
+                    Flexible(
                       child: ListView.separated(
-                        itemCount: searchResults.length,
-                        separatorBuilder: (context, index) =>
-                        const Divider(
-                          color: Color(0xFF252A3D),
-                        ),
+                        shrinkWrap: true,
+                        itemCount: pages.length,
+                        separatorBuilder: (_, _) =>
+                            const Divider(color: AppTheme.borderSubtle),
                         itemBuilder: (context, index) {
-                          final result = searchResults[index];
-                          final pageNumber = result.pageIndex + 1;
-
+                          final page = pages[index];
                           return ListTile(
+                            minTileHeight: 50,
                             leading: const Icon(
-                              Icons.search_rounded,
-                              color: Color(0xFF8B5CF6),
+                              Icons.bookmark_rounded,
+                              color: AppTheme.primary,
                             ),
                             title: Text(
-                              result.text,
-                              style: const TextStyle(
-                                color: Colors.white,
-                              ),
-                            ),
-                            subtitle: Text(
-                              'Page $pageNumber',
-                              style: const TextStyle(
-                                color: Color(0xFF94A3B8),
-                              ),
+                              'Page $page',
+                              style: const TextStyle(color: AppTheme.textMain),
                             ),
                             trailing: const Icon(
-                              Icons.arrow_forward_ios_rounded,
-                              color: Color(0xFF38BDF8),
-                              size: 16,
+                              Icons.chevron_right_rounded,
+                              color: AppTheme.textMuted,
                             ),
                             onTap: () {
-                              selectedPage = pageNumber;
+                              selectedPage = page;
                               Navigator.pop(sheetContext);
                             },
                           );
@@ -451,501 +619,552 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
       },
     );
 
-    // Navigate only after the bottom sheet has closed.
-    if (!mounted || selectedPage == null) return;
-
-    await pdfController.animateToPage(
-      pageNumber: selectedPage!,
-      duration: const Duration(milliseconds: 400),
-      curve: Curves.easeInOut,
-    );
+    if (selectedPage != null && mounted) {
+      await _goToPage(selectedPage!);
+    }
   }
 
-
-  // INITIALIZE PDF
-  @override
-  void initState() {
-    super.initState();
-
-    debugPrint('PDF PATH: ${widget.filePath}');
-
-    pdfController = PdfControllerPinch(
-      document: PdfDocument.openFile(widget.filePath),
-    );
-
-    loadBookmarks();
-  }
-
-
-  // ZOOM IN
-  Future<void> zoomIn() async {
-    final currentZoom = pdfController.zoomRatio;
-
-    if (currentZoom >= 5.0) return;
-
-    final nextZoom =
-    (currentZoom * 1.2).clamp(1.0, 5.0).toDouble();
-
-    final scaleFactor = nextZoom / currentZoom;
-
-    await pdfController.goTo(
-      destination: pdfController.value.clone()
-        ..scale(scaleFactor),
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeInOut,
-    );
-  }
-
-
-
-
-  // ZOOM OUT
-  Future<void> zoomOut() async {
-    final currentZoom = pdfController.zoomRatio;
-
-    if (currentZoom <= 1.0) return;
-
-    final nextZoom =
-    (currentZoom / 1.2).clamp(1.0, 5.0).toDouble();
-
-    final scaleFactor = nextZoom / currentZoom;
-
-    await pdfController.goTo(
-      destination: pdfController.value.clone()
-        ..scale(scaleFactor),
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeInOut,
-    );
-  }
-
-  void showBookmarks() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF151827),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(20),
-        ),
-      ),
-      builder: (context) {
-        final pages = List<int>.from(bookmarkedPages)..sort();
-
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'My Bookmarks',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                if (pages.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Center(
-                      child: Text(
-                        'No bookmarks yet.',
-                        style: TextStyle(
-                          color: Color(0xFF94A3B8),
-                        ),
-                      ),
-                    ),
-                  )
-                else
-                  Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: pages.length,
-                      separatorBuilder: (context, index) =>
-                      const Divider(color: Color(0xFF252A3D)),
-                      itemBuilder: (context, index) {
-                        final page = pages[index];
-
-                        return ListTile(
-                          leading: const Icon(
-                            Icons.bookmark_rounded,
-                            color: Color(0xFF8B5CF6),
-                          ),
-                          title: Text(
-                            'Page $page',
-                            style: const TextStyle(
-                              color: Colors.white,
-                            ),
-                          ),
-                          trailing: const Icon(
-                            Icons.chevron_right_rounded,
-                            color: Color(0xFF94A3B8),
-                          ),
-                          onTap: () async {
-                            Navigator.pop(context);
-
-                            await pdfController.animateToPage(
-                              pageNumber: page,
-                              duration: const Duration(milliseconds: 400),
-                              curve: Curves.easeInOut,
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  // DISPOSE CONTROLLER
   @override
   void dispose() {
-    // Remember the active temporary PDF.
     final tempPath = highlightedPdfPath;
-
-    // Dispose of the PDF viewer controller.
-    pdfController.dispose();
-
-    // Delete the temporary highlighted PDF.
+    pdfController?.dispose();
     deleteTemporaryPdf(tempPath);
-
     super.dispose();
   }
 
-  // BUILD SCREEN
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF0B0D17),
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final zoomDisplay = '${(_zoomRatio * 100).round()}%';
 
-      // APP BAR
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF151827),
-        foregroundColor: Colors.white,
-        title: Text(
-          widget.fileName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 16),
-        ),
-
-        actions: [
-          IconButton(
-            onPressed: showSearchDialog,
-            icon: const Icon(Icons.search),
-            tooltip: 'Search PDF',
-          ),
-
-          IconButton(
-            onPressed: openStudyNotes,
-            tooltip: 'AI Study Notes',
-            icon: const Icon(
-              Icons.auto_awesome,
-              color: Color(0xFF8B5CF6),
-            ),
-          ),
-
-          PopupMenuButton<String>(
-            tooltip: 'More AI Tools',
-            color: const Color(0xFF151827),
-            icon: const Icon(Icons.more_vert_rounded),
-            onSelected: (action) {
-              if (action == 'chat') {
-                openChatPdf();
-              } else if (action == 'quiz') {
-                openQuizPdf();
-              } else if (action == 'flashcards') {
-                openFlashcardsPdf();
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'chat',
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      color: Color(0xFF38BDF8),
-                      size: 20,
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowRight): _nextPage,
+        const SingleActivator(LogicalKeyboardKey.pageDown): _nextPage,
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): _previousPage,
+        const SingleActivator(LogicalKeyboardKey.pageUp): _previousPage,
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          backgroundColor: AppTheme.background,
+          appBar: _isFocusMode
+              ? null
+              : AppBar(
+                  backgroundColor: AppTheme.surface,
+                  foregroundColor: AppTheme.textMain,
+                  title: Text(
+                    widget.fileName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                  actions: [
+                    IconButton(
+                      onPressed: isSearching ? null : showSearchDialog,
+                      icon: const Icon(Icons.search),
+                      tooltip: 'Search PDF',
                     ),
-                    SizedBox(width: 10),
-                    Text('Chat with PDF'),
+                    IconButton(
+                      onPressed: () => setState(() => _isFocusMode = true),
+                      icon: const Icon(Icons.fullscreen_rounded),
+                      tooltip: 'Focus Reading Mode',
+                    ),
+                    IconButton(
+                      onPressed: openStudyNotes,
+                      tooltip: 'AI Study Notes',
+                      icon: const Icon(
+                        Icons.auto_awesome,
+                        color: AppTheme.primary,
+                      ),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'More AI Tools',
+                      color: AppTheme.surface,
+                      icon: const Icon(Icons.more_vert_rounded),
+                      onSelected: (action) {
+                        if (action == 'chat') {
+                          openChatPdf();
+                        } else if (action == 'quiz') {
+                          openQuizPdf();
+                        } else if (action == 'flashcards') {
+                          openFlashcardsPdf();
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: 'chat',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.chat_bubble_outline_rounded,
+                                color: AppTheme.secondary,
+                                size: 20,
+                              ),
+                              SizedBox(width: 10),
+                              Text('Chat with PDF'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'quiz',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.quiz_outlined,
+                                color: Color(0xFFFBBF24),
+                                size: 20,
+                              ),
+                              SizedBox(width: 10),
+                              Text('AI Quiz'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'flashcards',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.style_rounded,
+                                color: AppTheme.secondary,
+                                size: 20,
+                              ),
+                              SizedBox(width: 10),
+                              Text('AI Flashcards'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+          floatingActionButton: _isFocusMode
+              ? FloatingActionButton.small(
+                  tooltip: 'Exit Focus Mode',
+                  backgroundColor: AppTheme.surface,
+                  foregroundColor: AppTheme.textMain,
+                  onPressed: () => setState(() => _isFocusMode = false),
+                  child: const Icon(Icons.fullscreen_exit_rounded),
+                )
+              : null,
+          body: Column(
+            children: [
+              if (isSearching) ...[
+                const LinearProgressIndicator(
+                  color: AppTheme.primary,
+                  backgroundColor: AppTheme.surface,
+                ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  color: AppTheme.surface,
+                  child: const Text(
+                    'Searching PDF and highlighting matches...',
+                    style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
+                  ),
+                ),
+              ] else if (highlightedPdfPath != null)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
+                  color: AppTheme.surface,
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.highlight_rounded,
+                        size: 16,
+                        color: Color(0xFFFBBF24),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Showing highlights for "$searchQuery"',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppTheme.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _clearHighlights,
+                        child: const Text('Clear Highlights'),
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: Stack(
+                  children: [
+                    if (widget.viewerOverride != null)
+                      widget.viewerOverride!
+                    else if (pdfController != null)
+                      PdfViewPinch(
+                        key: ObjectKey(pdfController),
+                        controller: pdfController!,
+                        scrollDirection: Axis.vertical,
+                        minScale: 1.0,
+                        maxScale: 5.0,
+                        onDocumentLoaded: (document) {
+                          if (!mounted) return;
+                          setState(() {
+                            totalPages = document.pagesCount;
+                            loadingError = null;
+                          });
+                        },
+                        onPageChanged: (page) {
+                          if (!mounted) return;
+                          setState(() => currentPage = page);
+                        },
+                        onDocumentError: (error) {
+                          debugPrint('PDF ERROR: $error');
+                          if (!mounted) return;
+                          setState(() => loadingError = error.toString());
+                        },
+                      ),
+                    if (widget.viewerOverride == null &&
+                        loadingError == null &&
+                        totalPages == 0)
+                      const Center(
+                        child: CircularProgressIndicator(
+                          color: AppTheme.primary,
+                        ),
+                      ),
+                    if (loadingError != null)
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: Colors.redAccent,
+                                size: 55,
+                              ),
+                              const SizedBox(height: 15),
+                              const Text(
+                                'Unable to load PDF',
+                                style: TextStyle(
+                                  color: AppTheme.textMain,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                loadingError!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: AppTheme.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
-              PopupMenuItem(
-                value: 'quiz',
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.quiz_outlined,
-                      color: Color(0xFFFBBF24),
-                      size: 20,
+              if (!_isFocusMode)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: AppTheme.surface,
+                    border: Border(
+                      top: BorderSide(color: Color(0xFF252A3D), width: 1),
                     ),
-                    SizedBox(width: 10),
-                    Text('AI Quiz'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'flashcards',
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.style_rounded,
-                      color: Color(0xFF38BDF8),
-                      size: 20,
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: AnimatedSwitcher(
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 200),
+                      child: _showSecondaryToolbar
+                          ? _buildSecondaryToolbar(zoomDisplay)
+                          : _buildPrimaryToolbar(),
                     ),
-                    SizedBox(width: 10),
-                    Text('AI Flashcards'),
-                  ],
+                  ),
                 ),
-              ),
             ],
           ),
-        ],
-
+        ),
       ),
+    );
+  }
 
-      body: Column(
-        children: [
-          // PDF VIEWER
-          Expanded(
-            child: Stack(
-              children: [
-                PdfViewPinch(
-                  key: ObjectKey(pdfController),
-                  controller: pdfController,
-                  scrollDirection: Axis.vertical,
-                  minScale: 1.0,
-                  maxScale: 5.0,
+  Widget _buildPrimaryToolbar() {
+    final isBookmarked = bookmarkedPages.contains(currentPage);
 
-                  // DOCUMENT LOADED
-                  onDocumentLoaded: (document) {
-                    if (!mounted) return;
-
-                    setState(() {
-                      totalPages = document.pagesCount;
-                      loadingError = null;
-                    });
-
-                    debugPrint(
-                      'PDF LOADED: ${document.pagesCount} pages',
-                    );
-                  },
-
-                  // PAGE CHANGED
-                  onPageChanged: (page) {
-                    if (!mounted) return;
-
-                    setState(() {
-                      currentPage = page;
-                    });
-                  },
-
-                  // DOCUMENT ERROR
-                  onDocumentError: (error) {
-                    debugPrint('PDF ERROR: $error');
-
-                    if (!mounted) return;
-
-                    setState(() {
-                      loadingError = error.toString();
-                    });
-                  },
-                ),
-
-                // LOADING INDICATOR
-                if (loadingError == null && totalPages == 0)
-                  const Center(
-                    child: CircularProgressIndicator(
-                      color: Color(0xFF8B5CF6),
-                    ),
-                  ),
-
-                // ERROR MESSAGE
-                if (loadingError != null)
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.error_outline_rounded,
-                            color: Colors.redAccent,
-                            size: 55,
-                          ),
-
-                          const SizedBox(height: 15),
-
-                          const Text(
-                            'Unable to load PDF',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-
-                          const SizedBox(height: 12),
-
-                          Text(
-                            loadingError!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Color(0xFF94A3B8),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+    return Row(
+      key: const ValueKey('primary_toolbar'),
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        IconButton(
+          tooltip: 'Previous Page',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: currentPage > 1 ? _previousPage : null,
+          icon: const Icon(
+            Icons.arrow_back_ios_rounded,
+            color: AppTheme.textMain,
+            size: 20,
           ),
-
-          // BOTTOM READING TOOLBAR
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10,
-            ),
-
-            decoration: const BoxDecoration(
-              color: Color(0xFF151827),
-              border: Border(
-                top: BorderSide(
-                  color: Color(0xFF252A3D),
-                  width: 1,
+        ),
+        Semantics(
+          button: true,
+          label: 'Page $currentPage of $totalPages. Jump to page',
+          child: InkWell(
+            onTap: _showGoToPageDialog,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 44),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppTheme.background,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.borderSubtle),
+              ),
+              child: Text(
+                'Page $currentPage of $totalPages',
+                style: const TextStyle(
+                  color: AppTheme.textMain,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Next Page',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed:
+              (totalPages == 0 || currentPage < totalPages) ? _nextPage : null,
+          icon: const Icon(
+            Icons.arrow_forward_ios_rounded,
+            color: AppTheme.textMain,
+            size: 20,
+          ),
+        ),
+        IconButton(
+          tooltip: isBookmarked ? 'Remove Bookmark' : 'Bookmark this page',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: isLoadingBookmarks ? null : toggleCurrentBookmark,
+          icon: Icon(
+            isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+            color: AppTheme.primary,
+          ),
+        ),
+        IconButton(
+          tooltip: 'Zoom & Bookmarks',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: () => setState(() => _showSecondaryToolbar = true),
+          icon: const Icon(
+            Icons.tune_rounded,
+            color: AppTheme.secondary,
+          ),
+        ),
+      ],
+    );
+  }
 
-            child: SafeArea(
-              top: false,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  // PREVIOUS PAGE
-                  IconButton(
-                    tooltip: 'Previous Page',
-                    onPressed: currentPage > 1
-                        ? () {
-                      pdfController.previousPage(
-                        curve: Curves.ease,
-                        duration: const Duration(
-                          milliseconds: 250,
-                        ),
-                      );
-                    }
-                        : null,
-                    icon: const Icon(
-                      Icons.arrow_back_ios_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
-
-                  // PAGE COUNTER
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0B0D17),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      'Page $currentPage of $totalPages',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-
-                  // NEXT PAGE
-                  IconButton(
-                    tooltip: 'Next Page',
-                    onPressed: currentPage < totalPages
-                        ? () {
-                      pdfController.nextPage(
-                        curve: Curves.ease,
-                        duration: const Duration(
-                          milliseconds: 250,
-                        ),
-                      );
-                    }
-                        : null,
-                    icon: const Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
-
-                  // ZOOM OUT
-                  IconButton(
-                    tooltip: 'Zoom Out',
-                    onPressed: zoomOut,
-                    icon: const Icon(
-                      Icons.remove_circle_outline,
-                      color: Color(0xFF38BDF8),
-                      size: 24,
-                    ),
-                  ),
-
-                  // ZOOM IN
-                  IconButton(
-                    tooltip: 'Zoom In',
-                    onPressed: zoomIn,
-                    icon: const Icon(
-                      Icons.add_circle_outline,
-                      color: Color(0xFF8B5CF6),
-                      size: 24,
-                    ),
-                  ),
-
-                  //Bookmark button
-                  IconButton(
-                    onPressed: isLoadingBookmarks
-                        ? null
-                        : toggleCurrentBookmark,
-                    icon: Icon(
-                      bookmarkedPages.contains(currentPage)
-                          ? Icons.bookmark
-                          : Icons.bookmark_border,
-                      color: const Color(0xFF8B5CF6),
-                    ),
-                    tooltip: 'Bookmark this page',
-                  ),
-
-                  IconButton(
-                    tooltip: 'View Bookmarks',
-                    onPressed: showBookmarks,
-                    icon: const Icon(
-                      Icons.bookmarks_outlined,
-                      color: Color(0xFF38BDF8),
-                      size: 25,
-                    ),
-                  ),
-                ],
-              ),
+  Widget _buildSecondaryToolbar(String zoomDisplay) {
+    return Row(
+      key: const ValueKey('secondary_toolbar'),
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        IconButton(
+          tooltip: 'Back to Page Controls',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: () => setState(() => _showSecondaryToolbar = false),
+          icon: const Icon(
+            Icons.arrow_back_rounded,
+            color: AppTheme.textMain,
+          ),
+        ),
+        IconButton(
+          tooltip: 'Zoom Out',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: zoomOut,
+          icon: const Icon(
+            Icons.remove_circle_outline,
+            color: AppTheme.secondary,
+            size: 24,
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppTheme.background,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppTheme.borderSubtle),
+          ),
+          child: Text(
+            zoomDisplay,
+            style: const TextStyle(
+              color: AppTheme.textMain,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
             ),
           ),
-        ],
+        ),
+        IconButton(
+          tooltip: 'Zoom In',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: zoomIn,
+          icon: const Icon(
+            Icons.add_circle_outline,
+            color: AppTheme.primary,
+            size: 24,
+          ),
+        ),
+        IconButton(
+          tooltip: 'View Bookmarks',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: showBookmarks,
+          icon: const Icon(
+            Icons.bookmarks_outlined,
+            color: AppTheme.secondary,
+            size: 24,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SearchPdfDialog extends StatefulWidget {
+  final String initialQuery;
+
+  const _SearchPdfDialog({required this.initialQuery});
+
+  @override
+  State<_SearchPdfDialog> createState() => _SearchPdfDialogState();
+}
+
+class _SearchPdfDialogState extends State<_SearchPdfDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialQuery);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppTheme.surface,
+      title: const Text(
+        'Search PDF',
+        style: TextStyle(color: AppTheme.textMain),
       ),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        style: const TextStyle(color: AppTheme.textMain),
+        decoration: const InputDecoration(hintText: 'Enter a word or phrase'),
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppTheme.primary,
+            foregroundColor: Colors.white,
+          ),
+          child: const Text('Search'),
+        ),
+      ],
+    );
+  }
+}
+
+class _GoToPageDialog extends StatefulWidget {
+  final int currentPage;
+  final int totalPages;
+
+  const _GoToPageDialog({
+    required this.currentPage,
+    required this.totalPages,
+  });
+
+  @override
+  State<_GoToPageDialog> createState() => _GoToPageDialogState();
+}
+
+class _GoToPageDialogState extends State<_GoToPageDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.currentPage.toString());
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final parsed = int.tryParse(_controller.text.trim());
+    if (parsed == null || parsed < 1 || parsed > widget.totalPages) {
+      setState(
+        () => _error = 'Enter a page between 1 and ${widget.totalPages}.',
+      );
+      return;
+    }
+    Navigator.of(context).pop(parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppTheme.surface,
+      title: const Text(
+        'Go to Page',
+        style: TextStyle(color: AppTheme.textMain),
+      ),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        style: const TextStyle(color: AppTheme.textMain),
+        decoration: InputDecoration(
+          labelText: 'Page (1 - ${widget.totalPages})',
+          errorText: _error,
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: _submit,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppTheme.primary,
+            foregroundColor: Colors.white,
+          ),
+          child: const Text('Go'),
+        ),
+      ],
     );
   }
 }

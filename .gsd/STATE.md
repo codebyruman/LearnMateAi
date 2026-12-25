@@ -13,11 +13,11 @@ updated: 2026-12-25T13:32:00+05:30
 
 ## Last Action
 
-- Completed UI/UX Redesign Increment 2 (PDF Library) using Open UI (`1622896589`, `1687563344`):
-  - Redesigned `LibraryScreen` (`AppTheme` tokens, storage size summary, search filter, upload progress indicator, error/retry view, delete confirmation dialog)
-  - Added tactile `_LibraryDocumentCard` (press scale, keyboard focus border, `Semantics`, long-press + accessible `48dp` `More actions` button) and `_DocumentActionsSheet` (`FocusScope`, `MediaQuery.disableAnimations` reduced motion)
-  - Wrapped `PlatformFile` into `PickedPdfFile` in `PdfService` and switched `deleteDocument` file deletion to `existsSync`/`deleteSync`
-  - Verified `flutter analyze` (0 errors, 0 warnings) and `flutter test` (28/28 passed)
+- Completed UI/UX Redesign Increment 3 (PDF Reader) using Open UI (`1313653372`, `1842126978`):
+  - Redesigned `PdfPreviewScreen` with two-mode morphing bottom toolbar, Focus Reading Mode toggle, tappable Go-to-Page dialog, search progress & Clear Highlights bar, `AppTheme` tokens, and `FocusScope` bottom sheets
+  - Fixed last 2 `Matrix4.scale` deprecations via `scaleByDouble` (`flutter analyze`: 0 issues across entire repo)
+  - Added hardware keyboard paging (`ArrowLeft`/`ArrowRight`/`PageUp`/`PageDown`) and `MediaQuery.disableAnimations` reduced-motion support
+  - Verified `flutter analyze` (0 issues) and `flutter test` (30/30 passed)
 
 ## Next Steps
 
