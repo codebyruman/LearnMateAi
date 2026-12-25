@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'core/app_theme.dart';
+import 'screens/splash/splash_screen.dart';
 import 'services/profile_storage_service.dart';
-import 'widgets/main_navigation.dart';
 
 // Application entry point
 Future<void> main() async {
@@ -20,7 +20,7 @@ class LearnMateApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'LearnMate AI',
       theme: AppTheme.darkTheme,
-      home: const MainNavigation(),
+      home: const SplashScreen(),
     );
   }
 }
