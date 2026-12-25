@@ -231,12 +231,34 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(const MaterialApp(home: ProfileScreen()));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const ProfileScreen(),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Ruman Ahamed'), findsOneWidget);
     expect(find.text('ruman@learnmate.ai · Goal 50 min/day'), findsOneWidget);
     expect(find.text('http://10.0.2.2:8000'), findsOneWidget);
+
+    final quickEditBtn = find.widgetWithIcon(IconButton, Icons.edit_outlined);
+    final quickEditSize = tester.getSize(quickEditBtn);
+    expect(quickEditSize.width, greaterThanOrEqualTo(48));
+    expect(quickEditSize.height, greaterThanOrEqualTo(48));
+
+    await tester.tap(quickEditBtn);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Ruman Ahamed'),
+      'Ruman Updated',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ruman Updated'), findsOneWidget);
 
     await tester.pumpWidget(
       MaterialApp(
