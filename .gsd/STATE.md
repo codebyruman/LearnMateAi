@@ -1,5 +1,5 @@
 ---
-updated: 2026-12-25T16:36:00+05:30
+updated: 2026-12-25T16:40:00+05:30
 ---
 
 # Project State
@@ -13,8 +13,8 @@ updated: 2026-12-25T16:36:00+05:30
 
 ## Last Action
 
-- Completed UI/UX Redesign Increment 8 (Study History) using Open UI (`1262776232`, `1547576687`):
-  - Redesigned `HistoryScreen` with `AppTheme` tokens, `>=48x48dp` Clear History control, live search + type `FilterChip` bar, filtered empty state (`Reset Filters`), `_HistoryActivityCard` keyboard focus border + `Semantics`, and reduced-motion `AnimatedSwitcher`
+- Completed UI/UX Redesign Increment 9 (Study Planner) using Open UI (`1551272824`, `1165406904`):
+  - Redesigned `StudyPlannerScreen` with `AppTheme` tokens, `_PlannerTaskCard` (`Overdue` / `Today` pills, `Semantics`, `48x48dp` checkbox & `Delete Task` targets), bordered `ChoiceChip` filters, and reduced-motion `AnimatedSwitcher`
   - Verified `flutter analyze` (0 issues) and `flutter test --timeout 20s` (35/35 passed)
 
 ## Next Steps

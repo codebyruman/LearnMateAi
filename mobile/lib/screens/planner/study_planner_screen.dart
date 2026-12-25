@@ -63,6 +63,7 @@ class _StudyPlannerScreenState extends State<StudyPlannerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final pendingCount = _tasks.where((t) => !t.isCompleted).length;
     final completedCount = _tasks.where((t) => t.isCompleted).length;
     final visibleTasks = _filteredTasks;
@@ -71,7 +72,7 @@ class _StudyPlannerScreenState extends State<StudyPlannerScreen> {
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: AppTheme.surface,
-        foregroundColor: Colors.white,
+        foregroundColor: AppTheme.textMain,
         title: const Text('Study Planner'),
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -93,13 +94,21 @@ class _StudyPlannerScreenState extends State<StudyPlannerScreen> {
                 decoration: BoxDecoration(
                   color: AppTheme.surface,
                   borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppTheme.borderSubtle),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
-                      Icons.event_note_rounded,
-                      color: AppTheme.secondary,
-                      size: 30,
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.secondary.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.event_note_rounded,
+                        color: AppTheme.secondary,
+                        size: 26,
+                      ),
                     ),
                     const SizedBox(width: 14),
                     Column(
@@ -108,7 +117,7 @@ class _StudyPlannerScreenState extends State<StudyPlannerScreen> {
                         Text(
                           '$pendingCount Pending · $completedCount Completed',
                           style: const TextStyle(
-                            color: Colors.white,
+                            color: AppTheme.textMain,
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
@@ -117,7 +126,7 @@ class _StudyPlannerScreenState extends State<StudyPlannerScreen> {
                         const Text(
                           'Plan revision sessions and exam goals',
                           style: TextStyle(
-                            color: Color(0xFF94A3B8),
+                            color: AppTheme.textMuted,
                             fontSize: 12,
                           ),
                         ),
@@ -129,6 +138,7 @@ class _StudyPlannerScreenState extends State<StudyPlannerScreen> {
               const SizedBox(height: 16),
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
                   for (final entry in const [
                     ('all', 'All'),
@@ -140,10 +150,18 @@ class _StudyPlannerScreenState extends State<StudyPlannerScreen> {
                       selected: _filter == entry.$1,
                       selectedColor: AppTheme.primary,
                       backgroundColor: AppTheme.surface,
+                      side: BorderSide(
+                        color: _filter == entry.$1
+                            ? AppTheme.primary
+                            : AppTheme.borderSubtle,
+                      ),
                       labelStyle: TextStyle(
                         color: _filter == entry.$1
                             ? Colors.white
-                            : const Color(0xFF94A3B8),
+                            : AppTheme.textMuted,
+                        fontWeight: _filter == entry.$1
+                            ? FontWeight.w600
+                            : FontWeight.normal,
                       ),
                       onSelected: (_) => setState(() => _filter = entry.$1),
                     ),
@@ -151,108 +169,195 @@ class _StudyPlannerScreenState extends State<StudyPlannerScreen> {
               ),
               const SizedBox(height: 16),
               Expanded(
-                child: _isLoading
-                    ? const Center(
-                        child: CircularProgressIndicator(
-                          color: AppTheme.primary,
-                        ),
-                      )
-                    : visibleTasks.isEmpty
-                        ? Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.calendar_today_rounded,
-                                  size: 60,
-                                  color: Colors.grey.shade700,
-                                ),
-                                const SizedBox(height: 14),
-                                const Text(
-                                  'No Study Tasks Scheduled',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                const Text(
-                                  'Tap Add Task to schedule a study session or deadline.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: Color(0xFF94A3B8),
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.only(bottom: 80),
-                            itemCount: visibleTasks.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              final task = visibleTasks[index];
-                              final due = task.dueDate.toLocal();
-                              final dueText =
-                                  '${due.year}-${due.month.toString().padLeft(2, '0')}-${due.day.toString().padLeft(2, '0')}';
-
-                              return Container(
-                                decoration: BoxDecoration(
-                                  color: AppTheme.surface,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: ListTile(
-                                  leading: Checkbox(
-                                    value: task.isCompleted,
-                                    activeColor: const Color(0xFF22C55E),
-                                    onChanged: (_) =>
-                                        StudyPlannerStorageService.toggleTask(
-                                      task.id,
-                                    ),
-                                  ),
-                                  title: Text(
-                                    task.title,
-                                    style: TextStyle(
-                                      color: task.isCompleted
-                                          ? const Color(0xFF64748B)
-                                          : Colors.white,
-                                      decoration: task.isCompleted
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    task.documentTitle == null
-                                        ? 'Due $dueText'
-                                        : 'Due $dueText · ${task.documentTitle}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Color(0xFF94A3B8),
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  trailing: IconButton(
-                                    tooltip: 'Delete Task',
-                                    onPressed: () =>
-                                        StudyPlannerStorageService.deleteTask(
-                                      task.id,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      color: Colors.redAccent,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
+                child: AnimatedSwitcher(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  child: _buildTaskBody(visibleTasks),
+                ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTaskBody(List<StudyTask> visibleTasks) {
+    if (_isLoading) {
+      return const Center(
+        key: ValueKey('loading_planner'),
+        child: CircularProgressIndicator(color: AppTheme.primary),
+      );
+    }
+
+    if (visibleTasks.isEmpty) {
+      return Center(
+        key: ValueKey('empty_planner_$_filter'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.calendar_today_rounded,
+              size: 60,
+              color: Colors.grey.shade700,
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'No Study Tasks Scheduled',
+              style: TextStyle(
+                color: AppTheme.textMain,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Tap Add Task to schedule a study session or deadline.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: AppTheme.textMuted,
+                fontSize: 13,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+
+    return ListView.separated(
+      key: ValueKey('list_planner_$_filter'),
+      padding: const EdgeInsets.only(bottom: 80),
+      itemCount: visibleTasks.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      itemBuilder: (context, index) {
+        final task = visibleTasks[index];
+        final due = task.dueDate.toLocal();
+        final dueDay = DateTime(due.year, due.month, due.day);
+        final dueText =
+            '${due.year}-${due.month.toString().padLeft(2, '0')}-${due.day.toString().padLeft(2, '0')}';
+
+        final isOverdue = !task.isCompleted && dueDay.isBefore(todayStart);
+        final isToday = !task.isCompleted && dueDay == todayStart;
+
+        return _PlannerTaskCard(
+          task: task,
+          dueText: dueText,
+          statusLabel: isOverdue ? 'Overdue' : (isToday ? 'Today' : null),
+          statusColor: isOverdue
+              ? Colors.redAccent
+              : (isToday ? AppTheme.secondary : AppTheme.textMuted),
+          onToggle: () => StudyPlannerStorageService.toggleTask(task.id),
+          onDelete: () => StudyPlannerStorageService.deleteTask(task.id),
+        );
+      },
+    );
+  }
+}
+
+class _PlannerTaskCard extends StatelessWidget {
+  final StudyTask task;
+  final String dueText;
+  final String? statusLabel;
+  final Color statusColor;
+  final VoidCallback onToggle;
+  final VoidCallback onDelete;
+
+  const _PlannerTaskCard({
+    required this.task,
+    required this.dueText,
+    required this.statusLabel,
+    required this.statusColor,
+    required this.onToggle,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = task.documentTitle == null
+        ? 'Due $dueText'
+        : 'Due $dueText · ${task.documentTitle}';
+
+    return Semantics(
+      label: '${task.title}, $subtitle, ${task.isCompleted ? 'completed' : 'pending'}',
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppTheme.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: statusLabel == 'Overdue'
+                ? Colors.redAccent.withValues(alpha: 0.4)
+                : AppTheme.borderSubtle,
+          ),
+        ),
+        child: ListTile(
+          contentPadding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
+          leading: SizedBox(
+            width: 48,
+            height: 48,
+            child: Checkbox(
+              value: task.isCompleted,
+              activeColor: const Color(0xFF22C55E),
+              onChanged: (_) => onToggle(),
+            ),
+          ),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  task.title,
+                  style: TextStyle(
+                    color: task.isCompleted
+                        ? AppTheme.textSubtle
+                        : AppTheme.textMain,
+                    decoration:
+                        task.isCompleted ? TextDecoration.lineThrough : null,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (statusLabel != null)
+                Container(
+                  margin: const EdgeInsets.only(left: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    statusLabel!,
+                    style: TextStyle(
+                      color: statusColor,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          subtitle: Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: AppTheme.textMuted,
+              fontSize: 12,
+            ),
+          ),
+          trailing: IconButton(
+            tooltip: 'Delete Task',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: onDelete,
+            icon: const Icon(
+              Icons.delete_outline_rounded,
+              color: Colors.redAccent,
+            ),
           ),
         ),
       ),
@@ -305,7 +410,7 @@ class _AddStudyTaskDialogState extends State<_AddStudyTaskDialog> {
       backgroundColor: AppTheme.surface,
       title: const Text(
         'New Study Task',
-        style: TextStyle(color: Colors.white),
+        style: TextStyle(color: AppTheme.textMain),
       ),
       content: SingleChildScrollView(
         child: Column(
@@ -315,7 +420,7 @@ class _AddStudyTaskDialogState extends State<_AddStudyTaskDialog> {
             TextField(
               controller: _titleController,
               autofocus: true,
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: AppTheme.textMain),
               decoration: const InputDecoration(
                 labelText: 'Task or topic',
                 hintText: 'e.g., Revise OS Deadlocks',
@@ -327,7 +432,7 @@ class _AddStudyTaskDialogState extends State<_AddStudyTaskDialog> {
               children: [
                 Text(
                   'Due: $dateLabel',
-                  style: const TextStyle(color: Color(0xFF94A3B8)),
+                  style: const TextStyle(color: AppTheme.textMuted),
                 ),
                 TextButton(
                   onPressed: () async {

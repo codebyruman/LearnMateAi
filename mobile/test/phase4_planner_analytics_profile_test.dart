@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/core/app_theme.dart';
 import 'package:mobile/core/constants/api_constants.dart';
 import 'package:mobile/models/flashcard.dart';
 import 'package:mobile/models/quiz_question.dart';
@@ -159,9 +160,39 @@ void main() {
   testWidgets('StudyPlannerScreen adds, completes, filters, and deletes tasks', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: StudyPlannerScreen()));
+    await StudyPlannerStorageService.addTask(
+      title: 'Late Revision Task',
+      dueDate: DateTime.now().subtract(const Duration(days: 2)),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const MediaQuery(
+          data: MediaQueryData(disableAnimations: true),
+          child: StudyPlannerScreen(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
+    final switcher = tester.widget<AnimatedSwitcher>(
+      find.ancestor(
+        of: find.byKey(const ValueKey('list_planner_all')),
+        matching: find.byType(AnimatedSwitcher),
+      ),
+    );
+    expect(switcher.duration, Duration.zero);
+    expect(find.text('Overdue'), findsOneWidget);
+
+    final deleteSize = tester.getSize(
+      find.widgetWithIcon(IconButton, Icons.delete_outline_rounded),
+    );
+    expect(deleteSize.width, greaterThanOrEqualTo(48));
+    expect(deleteSize.height, greaterThanOrEqualTo(48));
+
+    await tester.tap(find.byTooltip('Delete Task'));
+    await tester.pumpAndSettle();
     expect(find.text('No Study Tasks Scheduled'), findsOneWidget);
 
     await tester.tap(find.text('Add Task'));
