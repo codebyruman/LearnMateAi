@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -39,6 +41,8 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
   List<ChatMessage> _messages = [];
   bool _isLoadingHistory = true;
   bool _isSending = false;
+  bool _hasText = false;
+  bool _showJumpToBottom = false;
   String? _lastError;
   String? _failedQuestion;
 
@@ -51,14 +55,35 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
   @override
   void initState() {
     super.initState();
+    _inputController.addListener(_onInputChanged);
+    _scrollController.addListener(_onScrollChanged);
     _loadHistory();
   }
 
   @override
   void dispose() {
+    _inputController.removeListener(_onInputChanged);
+    _scrollController.removeListener(_onScrollChanged);
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onInputChanged() {
+    final hasText = _inputController.text.trim().isNotEmpty;
+    if (hasText != _hasText) {
+      setState(() => _hasText = hasText);
+    }
+  }
+
+  void _onScrollChanged() {
+    if (!_scrollController.hasClients) return;
+    final distanceFromBottom = _scrollController.position.maxScrollExtent -
+        _scrollController.position.pixels;
+    final shouldShow = distanceFromBottom > 120;
+    if (shouldShow != _showJumpToBottom) {
+      setState(() => _showJumpToBottom = shouldShow);
+    }
   }
 
   Future<void> _loadHistory() async {
@@ -155,6 +180,71 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
     }
   }
 
+  Future<void> _openQuickPromptsSheet() async {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final selectedPrompt = await showModalBottomSheet<String>(
+      context: context,
+      sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
+      builder: (sheetContext) {
+        return FocusScope(
+          autofocus: true,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppTheme.textSubtle.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Suggested Questions',
+                    style: TextStyle(
+                      color: AppTheme.textMain,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final prompt in _suggestedPrompts)
+                    ListTile(
+                      minTileHeight: 50,
+                      leading: const Icon(
+                        Icons.auto_awesome,
+                        color: AppTheme.secondary,
+                        size: 20,
+                      ),
+                      title: Text(
+                        prompt,
+                        style: const TextStyle(
+                          color: AppTheme.textMain,
+                          fontSize: 14,
+                        ),
+                      ),
+                      onTap: () => Navigator.pop(sheetContext, prompt),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    if (selectedPrompt != null && mounted) {
+      await _sendQuestion(selectedPrompt);
+    }
+  }
+
   Future<void> _confirmClearChat() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -163,11 +253,11 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
           backgroundColor: AppTheme.surface,
           title: const Text(
             'Clear Conversation?',
-            style: TextStyle(color: Colors.white),
+            style: TextStyle(color: AppTheme.textMain),
           ),
           content: const Text(
             'This will remove all saved Q&A messages for this PDF.',
-            style: TextStyle(color: Color(0xFF94A3B8)),
+            style: TextStyle(color: AppTheme.textMuted),
           ),
           actions: [
             TextButton(
@@ -194,14 +284,20 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
       _messages = [];
       _lastError = null;
       _failedQuestion = null;
+      _showJumpToBottom = false;
     });
   }
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
+      if (!_scrollController.hasClients || !mounted) return;
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      final target = _scrollController.position.maxScrollExtent;
+      if (reduceMotion) {
+        _scrollController.jumpTo(target);
+      } else {
         _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
+          target,
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeOut,
         );
@@ -216,11 +312,13 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: AppTheme.surface,
-        foregroundColor: Colors.white,
+        foregroundColor: AppTheme.textMain,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -234,7 +332,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 12,
-                color: Color(0xFF94A3B8),
+                color: AppTheme.textMuted,
               ),
             ),
           ],
@@ -244,6 +342,8 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
             : [
                 IconButton(
                   tooltip: 'Clear Chat',
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
                   onPressed: _isSending ? null : _confirmClearChat,
                   icon: const Icon(Icons.delete_sweep_outlined),
                 ),
@@ -252,7 +352,30 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            Expanded(child: _buildMessagesArea()),
+            Expanded(
+              child: Stack(
+                children: [
+                  AnimatedSwitcher(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    child: _buildMessagesArea(),
+                  ),
+                  if (_showJumpToBottom)
+                    Positioned(
+                      right: 16,
+                      bottom: 12,
+                      child: FloatingActionButton.small(
+                        tooltip: 'Jump to Latest',
+                        backgroundColor: AppTheme.surfaceElevated,
+                        foregroundColor: AppTheme.textMain,
+                        onPressed: _scrollToBottom,
+                        child: const Icon(Icons.arrow_downward_rounded),
+                      ),
+                    ),
+                ],
+              ),
+            ),
             if (_lastError != null) _buildErrorBanner(),
             _buildInputBar(),
           ],
@@ -264,12 +387,14 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
   Widget _buildMessagesArea() {
     if (_isLoadingHistory) {
       return const Center(
+        key: ValueKey('loading_chat'),
         child: CircularProgressIndicator(color: AppTheme.primary),
       );
     }
 
     if (_messages.isEmpty) {
       return SingleChildScrollView(
+        key: const ValueKey('empty_chat'),
         padding: const EdgeInsets.all(24),
         child: Column(
           children: [
@@ -294,7 +419,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
               'Ask Anything About This PDF',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: Color(0xFFF8FAFC),
+                color: AppTheme.textMain,
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
               ),
@@ -304,7 +429,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
               'Your AI tutor answers strictly from the contents of this document.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: Color(0xFF94A3B8),
+                color: AppTheme.textMuted,
                 fontSize: 14,
                 height: 1.5,
               ),
@@ -318,6 +443,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFFE2E8F0),
                     backgroundColor: AppTheme.surface,
+                    minimumSize: const Size(0, 48),
                     side: BorderSide(
                       color: AppTheme.primary.withValues(alpha: 0.3),
                     ),
@@ -346,6 +472,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
     }
 
     return ListView.builder(
+      key: const ValueKey('messages_chat'),
       controller: _scrollController,
       padding: const EdgeInsets.all(16),
       itemCount: _messages.length + (_isSending ? 1 : 0),
@@ -367,6 +494,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
         decoration: BoxDecoration(
           color: AppTheme.surface,
           borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppTheme.borderSubtle),
         ),
         child: const Row(
           mainAxisSize: MainAxisSize.min,
@@ -382,7 +510,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
             SizedBox(width: 12),
             Text(
               'Analyzing PDF & thinking...',
-              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+              style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
             ),
           ],
         ),
@@ -421,8 +549,10 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
   }
 
   Widget _buildInputBar() {
+    final canSend = !_isSending && _hasText;
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: const EdgeInsets.fromLTRB(8, 10, 12, 12),
       decoration: const BoxDecoration(
         color: AppTheme.surface,
         border: Border(
@@ -431,6 +561,15 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
       ),
       child: Row(
         children: [
+          IconButton(
+            tooltip: 'Suggested Prompts',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: _isSending ? null : _openQuickPromptsSheet,
+            icon: const Icon(
+              Icons.auto_awesome_outlined,
+              color: AppTheme.secondary,
+            ),
+          ),
           Expanded(
             child: TextField(
               controller: _inputController,
@@ -439,10 +578,10 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
               maxLines: 4,
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _sendQuestion(),
-              style: const TextStyle(color: Colors.white, fontSize: 14),
+              style: const TextStyle(color: AppTheme.textMain, fontSize: 14),
               decoration: InputDecoration(
                 hintText: 'Ask a question about this PDF...',
-                hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
+                hintStyle: const TextStyle(color: AppTheme.textMuted),
                 filled: true,
                 fillColor: AppTheme.background,
                 contentPadding: const EdgeInsets.symmetric(
@@ -456,12 +595,13 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           IconButton.filled(
             tooltip: 'Send Question',
-            onPressed: _isSending ? null : () => _sendQuestion(),
+            onPressed: canSend ? () => _sendQuestion() : null,
             style: IconButton.styleFrom(
               backgroundColor: AppTheme.primary,
+              disabledBackgroundColor: AppTheme.primary.withValues(alpha: 0.25),
               foregroundColor: Colors.white,
               minimumSize: const Size(48, 48),
             ),
@@ -473,14 +613,47 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
   }
 }
 
-class _ChatBubble extends StatelessWidget {
+class _ChatBubble extends StatefulWidget {
   final ChatMessage message;
 
   const _ChatBubble({required this.message});
 
   @override
+  State<_ChatBubble> createState() => _ChatBubbleState();
+}
+
+class _ChatBubbleState extends State<_ChatBubble> {
+  bool _justCopied = false;
+  Timer? _resetTimer;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copyMessage() async {
+    await Clipboard.setData(ClipboardData(text: widget.message.text));
+    if (!mounted) return;
+
+    _resetTimer?.cancel();
+    setState(() => _justCopied = true);
+    _resetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() => _justCopied = false);
+      }
+    });
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(content: Text('Answer copied to clipboard.')),
+      );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final isUser = message.isUser;
+    final isUser = widget.message.isUser;
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
@@ -488,9 +661,9 @@ class _ChatBubble extends StatelessWidget {
         margin: EdgeInsets.only(
           bottom: 12,
           left: isUser ? 48 : 0,
-          right: isUser ? 0 : 32,
+          right: isUser ? 0 : 24,
         ),
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 14),
         decoration: BoxDecoration(
           color: isUser
               ? AppTheme.primary.withValues(alpha: 0.22)
@@ -499,14 +672,13 @@ class _ChatBubble extends StatelessWidget {
           border: Border.all(
             color: isUser
                 ? AppTheme.primary.withValues(alpha: 0.45)
-                : Colors.white.withValues(alpha: 0.06),
+                : AppTheme.borderSubtle,
           ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
                   isUser ? Icons.person_outline : Icons.auto_awesome,
@@ -514,44 +686,43 @@ class _ChatBubble extends StatelessWidget {
                   color: isUser ? AppTheme.primary : AppTheme.secondary,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  isUser ? 'You' : 'LearnMate AI',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: isUser ? AppTheme.primary : AppTheme.secondary,
-                  ),
-                ),
-                if (!isUser) ...[
-                  const SizedBox(width: 12),
-                  InkWell(
-                    onTap: () async {
-                      await Clipboard.setData(
-                        ClipboardData(text: message.text),
-                      );
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Answer copied to clipboard.'),
-                        ),
-                      );
-                    },
-                    child: const Icon(
-                      Icons.copy_rounded,
-                      size: 14,
-                      color: Color(0xFF94A3B8),
+                Expanded(
+                  child: Text(
+                    isUser ? 'You' : 'LearnMate AI',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: isUser ? AppTheme.primary : AppTheme.secondary,
                     ),
                   ),
-                ],
+                ),
+                if (!isUser)
+                  IconButton(
+                    tooltip: 'Copy Answer',
+                    constraints:
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    padding: EdgeInsets.zero,
+                    onPressed: _copyMessage,
+                    icon: Icon(
+                      _justCopied ? Icons.check_rounded : Icons.copy_rounded,
+                      size: 16,
+                      color: _justCopied
+                          ? const Color(0xFF22C55E)
+                          : AppTheme.textMuted,
+                    ),
+                  ),
               ],
             ),
-            const SizedBox(height: 8),
-            SelectableText(
-              message.text,
-              style: const TextStyle(
-                color: Color(0xFFE2E8F0),
-                fontSize: 14,
-                height: 1.5,
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: SelectableText(
+                widget.message.text,
+                style: const TextStyle(
+                  color: Color(0xFFE2E8F0),
+                  fontSize: 14,
+                  height: 1.5,
+                ),
               ),
             ),
           ],
