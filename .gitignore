@@ -25,3 +25,16 @@ local.properties
 
 # Generated files
 coverage/
+*.log
+
+# AI agent / GSD tooling (kept locally, excluded from GitHub)
+.agent/
+.agents/
+.gemini/
+.gsd/
+adapters/
+scripts/
+GSD-STYLE.md
+model_capabilities.yaml
+PROJECT_RULES.md
+VERSION
