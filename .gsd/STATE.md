@@ -13,11 +13,11 @@ updated: 2026-12-25T13:32:00+05:30
 
 ## Last Action
 
-- Completed UI/UX Redesign Increment 1 (Core Theme + Home Screen) using Open UI (`1379141033`, `1966373018`):
-  - Upgraded `AppTheme` (`ColorScheme`, `NavigationBarThemeData`, `BottomSheetThemeData`, readable foreground/border tokens)
-  - Upgraded `ActionCard` & `ActivityCard` (press-scale micro-interaction, keyboard focus borders, deduplicated `Semantics`, removed `.withOpacity`)
-  - Redesigned `HomeScreen` (hero resume context, duplicate-tap guard, searchable `_PdfPickerSheet` with `FocusScope`, actionable empty activity state, `MediaQuery.disableAnimations` reduced-motion support)
-  - Verified `flutter analyze` (0 errors, 0 warnings) and `flutter test` (26/26 passed)
+- Completed UI/UX Redesign Increment 2 (PDF Library) using Open UI (`1622896589`, `1687563344`):
+  - Redesigned `LibraryScreen` (`AppTheme` tokens, storage size summary, search filter, upload progress indicator, error/retry view, delete confirmation dialog)
+  - Added tactile `_LibraryDocumentCard` (press scale, keyboard focus border, `Semantics`, long-press + accessible `48dp` `More actions` button) and `_DocumentActionsSheet` (`FocusScope`, `MediaQuery.disableAnimations` reduced motion)
+  - Wrapped `PlatformFile` into `PickedPdfFile` in `PdfService` and switched `deleteDocument` file deletion to `existsSync`/`deleteSync`
+  - Verified `flutter analyze` (0 errors, 0 warnings) and `flutter test` (28/28 passed)
 
 ## Next Steps
 

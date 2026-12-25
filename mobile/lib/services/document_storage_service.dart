@@ -184,8 +184,8 @@ class DocumentStorageService {
     if (document.isNotEmpty) {
       final file = File(document.first.path);
 
-      if (await file.exists()) {
-        await file.delete();
+      if (file.existsSync()) {
+        file.deleteSync();
       }
     }
 
