@@ -1,8 +1,8 @@
-
 import 'package:flutter/material.dart';
 
-class ActionCard extends StatelessWidget {
-  // Information received by this widget
+import '../core/app_theme.dart';
+
+class ActionCard extends StatefulWidget {
   final String title;
   final String subtitle;
   final IconData icon;
@@ -19,60 +19,98 @@ class ActionCard extends StatelessWidget {
   });
 
   @override
+  State<ActionCard> createState() => _ActionCardState();
+}
+
+class _ActionCardState extends State<ActionCard> {
+  bool _isPressed = false;
+  bool _isFocused = false;
+
+  @override
   Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFF151827),
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final borderColor = _isFocused
+        ? AppTheme.secondary
+        : widget.color.withValues(alpha: _isPressed ? 0.55 : 0.28);
+
+    return Semantics(
+      button: true,
+      label: '${widget.title}. ${widget.subtitle}',
+      child: AnimatedScale(
+        scale: (_isPressed && !reduceMotion) ? 0.97 : 1.0,
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        child: Material(
+          color: AppTheme.surface,
+          borderRadius: BorderRadius.circular(20),
+          child: InkWell(
+            onTap: widget.onTap,
+            onHighlightChanged: (value) {
+              if (_isPressed != value) {
+                setState(() => _isPressed = value);
+              }
+            },
+            onFocusChange: (value) {
+              if (_isFocused != value) {
+                setState(() => _isFocused = value);
+              }
+            },
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: color.withOpacity(0.25),
+            child: ExcludeSemantics(
+              child: Container(
+                padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: borderColor,
+                  width: _isFocused ? 2.0 : 1.2,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: widget.color.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      widget.icon,
+                      color: widget.color,
+                      size: 25,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTheme.textMain,
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    widget.subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.textMuted,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  icon,
-                  color: color,
-                  size: 25,
-                ),
-              ),
-
-              const Spacer(),
-
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-
-              const SizedBox(height: 6),
-
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: Color(0xFF94A3B8),
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
         ),
+      ),
       ),
     );
   }

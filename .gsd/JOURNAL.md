@@ -18,3 +18,4 @@
 
 ## 2026-12-25
 - Completed Phase 4 (`REQ-08`, `REQ-09`): Implemented `StudyTask` & `StudyPlannerStorageService`, `StudyPlannerScreen`, `AnalyticsService` & `LearningAnalyticsScreen`, `ProfileStorageService` (with configurable `ApiConstants.baseUrl` + `/health` tester), functional `ProfileScreen`, `HomeScreen` shortcuts, and `phase4_planner_analytics_profile_test.dart`.
+- Completed UI/UX Redesign Increment 1 (Open UI `1379141033` & `1966373018`): Upgraded `AppTheme`, `ActionCard`, `ActivityCard`, and `HomeScreen` (touch, keyboard focus, semantics, reduced motion, searchable PDF picker sheet) with `home_redesign_test.dart`.

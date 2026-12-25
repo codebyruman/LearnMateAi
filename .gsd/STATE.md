@@ -13,12 +13,11 @@ updated: 2026-12-25T13:32:00+05:30
 
 ## Last Action
 
-- Completed Phase 4 — Study Planner, Learning Analytics & Functional My Profile (`REQ-08`, `REQ-09`):
-  - Added `StudyTask` model, `StudyPlannerStorageService`, and `StudyPlannerScreen` (add/complete/filter/delete tasks with due dates and optional linked PDFs)
-  - Added `AnalyticsService` (real day streak, quiz average %, flashcard mastery %, activity breakdown, storage usage) and `LearningAnalyticsScreen`
-  - Added `ProfileStorageService` + configurable runtime `ApiConstants.baseUrl` + `/health` connection tester in `ProfileScreen`
-  - Loaded saved profile on startup in `main.dart` and added Study Planner & Analytics shortcuts on `HomeScreen`
-  - Verified `flutter analyze` (0 errors, 0 warnings) and `flutter test` (23/23 passed)
+- Completed UI/UX Redesign Increment 1 (Core Theme + Home Screen) using Open UI (`1379141033`, `1966373018`):
+  - Upgraded `AppTheme` (`ColorScheme`, `NavigationBarThemeData`, `BottomSheetThemeData`, readable foreground/border tokens)
+  - Upgraded `ActionCard` & `ActivityCard` (press-scale micro-interaction, keyboard focus borders, deduplicated `Semantics`, removed `.withOpacity`)
+  - Redesigned `HomeScreen` (hero resume context, duplicate-tap guard, searchable `_PdfPickerSheet` with `FocusScope`, actionable empty activity state, `MediaQuery.disableAnimations` reduced-motion support)
+  - Verified `flutter analyze` (0 errors, 0 warnings) and `flutter test` (26/26 passed)
 
 ## Next Steps
 

@@ -115,7 +115,7 @@ class DocumentStorageService {
           jsonDecode(documentJson) as Map<String, dynamic>,
         );
 
-        if (await File(document.path).exists()) {
+        if (File(document.path).existsSync()) {
           savedDocuments.add(document);
         }
       } catch (_) {
