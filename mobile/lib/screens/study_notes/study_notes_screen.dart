@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -33,15 +35,29 @@ class StudyNotesScreen extends StatefulWidget {
 }
 
 class _StudyNotesScreenState extends State<StudyNotesScreen> {
+  final TextEditingController _filterController = TextEditingController();
+
   StudyNote? _note;
   bool _isLoadingSaved = true;
   bool _isGenerating = false;
+  bool _isSharing = false;
+  bool _justCopied = false;
   String? _errorMessage;
+  String _filterQuery = '';
+  final Set<int> _collapsedSections = {};
+  Timer? _copiedResetTimer;
 
   @override
   void initState() {
     super.initState();
     _loadSavedNote();
+  }
+
+  @override
+  void dispose() {
+    _copiedResetTimer?.cancel();
+    _filterController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSavedNote() async {
@@ -97,7 +113,8 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
         documentId: widget.documentId,
         documentTitle: widget.fileName,
         activityType: 'summary',
-        detail: _note == null ? 'Generated study notes' : 'Regenerated study notes',
+        detail:
+            _note == null ? 'Generated study notes' : 'Regenerated study notes',
       );
 
       if (!mounted) return;
@@ -105,6 +122,7 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
       setState(() {
         _note = note;
         _isGenerating = false;
+        _collapsedSections.clear();
       });
 
       if (wasRegenerating) {
@@ -115,9 +133,7 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
       final formatted = _formatError(error);
 
       if (_note != null) {
-        setState(() {
-          _isGenerating = false;
-        });
+        setState(() => _isGenerating = false);
         _showSnackBar('Regeneration failed: $formatted', isError: true);
       } else {
         setState(() {
@@ -134,13 +150,23 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
 
     await Clipboard.setData(ClipboardData(text: note.contentMarkdown));
     if (!mounted) return;
+
+    _copiedResetTimer?.cancel();
+    setState(() => _justCopied = true);
+    _copiedResetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() => _justCopied = false);
+      }
+    });
+
     _showSnackBar('Study notes copied to clipboard.');
   }
 
   Future<void> _shareNotes() async {
     final note = _note;
-    if (note == null) return;
+    if (note == null || _isSharing) return;
 
+    setState(() => _isSharing = true);
     try {
       await ShareService.shareText(
         subject: '${widget.fileName} — AI Study Notes',
@@ -148,8 +174,14 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
       );
     } catch (error) {
       if (!mounted) return;
-      _showSnackBar('Unable to share notes: ${_formatError(error)}',
-          isError: true);
+      _showSnackBar(
+        'Unable to share notes: ${_formatError(error)}',
+        isError: true,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSharing = false);
+      }
     }
   }
 
@@ -159,21 +191,25 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
   }
 
   void _showSnackBar(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? Colors.redAccent : null,
-      ),
-    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: isError ? Colors.redAccent : null,
+        ),
+      );
   }
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: AppTheme.surface,
-        foregroundColor: Colors.white,
+        foregroundColor: AppTheme.textMain,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -187,7 +223,7 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 12,
-                color: Color(0xFF94A3B8),
+                color: AppTheme.textMuted,
               ),
             ),
           ],
@@ -197,16 +233,34 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
             : [
                 IconButton(
                   tooltip: 'Copy Notes',
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
                   onPressed: _isGenerating ? null : _copyNotes,
-                  icon: const Icon(Icons.copy_rounded),
+                  icon: Icon(
+                    _justCopied ? Icons.check_rounded : Icons.copy_rounded,
+                    color: _justCopied ? const Color(0xFF22C55E) : null,
+                  ),
                 ),
                 IconButton(
                   tooltip: 'Share Notes',
-                  onPressed: _isGenerating ? null : _shareNotes,
-                  icon: const Icon(Icons.share_rounded),
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  onPressed: (_isGenerating || _isSharing) ? null : _shareNotes,
+                  icon: _isSharing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppTheme.secondary,
+                          ),
+                        )
+                      : const Icon(Icons.share_rounded),
                 ),
                 IconButton(
                   tooltip: 'Regenerate Notes',
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
                   onPressed:
                       _isGenerating ? null : _generateOrRegenerateNotes,
                   icon: const Icon(
@@ -217,7 +271,11 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
               ],
       ),
       body: SafeArea(
-        child: _buildBody(),
+        child: AnimatedSwitcher(
+          duration:
+              reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
+          child: _buildBody(),
+        ),
       ),
     );
   }
@@ -225,38 +283,50 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
   Widget _buildBody() {
     if (_isLoadingSaved) {
       return const Center(
+        key: ValueKey('loading_saved'),
         child: CircularProgressIndicator(color: AppTheme.primary),
       );
     }
 
     if (_isGenerating && _note == null) {
-      return const Center(
+      return Center(
+        key: const ValueKey('generating_notes'),
         child: Padding(
-          padding: EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(color: AppTheme.primary),
-              SizedBox(height: 20),
-              Text(
-                'Extracting PDF text & generating structured notes...',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Color(0xFFF8FAFC),
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                ),
+          padding: const EdgeInsets.all(28),
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: AppTheme.primary.withValues(alpha: 0.3),
               ),
-              SizedBox(height: 8),
-              Text(
-                'This may take a moment for longer documents.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Color(0xFF94A3B8),
-                  fontSize: 13,
+            ),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: AppTheme.primary),
+                SizedBox(height: 20),
+                Text(
+                  'Extracting PDF text & generating structured notes...',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppTheme.textMain,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-            ],
+                SizedBox(height: 8),
+                Text(
+                  'This may take a moment for longer documents.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -264,6 +334,7 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
 
     if (_errorMessage != null && _note == null) {
       return Center(
+        key: const ValueKey('error_notes'),
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(
@@ -279,7 +350,7 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
                 'Could Not Generate Study Notes',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Color(0xFFF8FAFC),
+                  color: AppTheme.textMain,
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
@@ -289,7 +360,7 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
                 _errorMessage!,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  color: Color(0xFF94A3B8),
+                  color: AppTheme.textMuted,
                   fontSize: 13,
                   height: 1.5,
                 ),
@@ -302,6 +373,7 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primary,
                   foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 48),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 24,
                     vertical: 14,
@@ -319,6 +391,7 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
 
     if (_note == null) {
       return Center(
+        key: const ValueKey('empty_notes'),
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(
@@ -343,7 +416,7 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
               const Text(
                 'No Study Notes Yet',
                 style: TextStyle(
-                  color: Color(0xFFF8FAFC),
+                  color: AppTheme.textMain,
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
                 ),
@@ -353,7 +426,7 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
                 'Generate structured, exam-focused study notes from this PDF and keep them saved for revision.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Color(0xFF94A3B8),
+                  color: AppTheme.textMuted,
                   fontSize: 14,
                   height: 1.5,
                 ),
@@ -366,6 +439,7 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primary,
                   foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 48),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 24,
                     vertical: 14,
@@ -382,9 +456,27 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
     }
 
     final note = _note!;
-    final sections = _parseNoteSections(note.contentMarkdown);
+    final allSections = _parseNoteSections(note.contentMarkdown);
+    final indexedSections = [
+      for (var i = 0; i < allSections.length; i++) (index: i, section: allSections[i]),
+    ];
+
+    final filteredSections = _filterQuery.isEmpty
+        ? indexedSections
+        : indexedSections.where((entry) {
+            final q = _filterQuery.toLowerCase();
+            final headingMatch =
+                entry.section.heading?.toLowerCase().contains(q) ?? false;
+            final bodyMatch = entry.section.lines
+                .any((line) => line.toLowerCase().contains(q));
+            return headingMatch || bodyMatch;
+          }).toList();
+
+    final allCollapsed = allSections.isNotEmpty &&
+        _collapsedSections.length >= allSections.length;
 
     return Column(
+      key: const ValueKey('loaded_notes'),
       children: [
         if (_isGenerating)
           const LinearProgressIndicator(
@@ -395,12 +487,90 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              _buildMetadataBanner(note),
-              const SizedBox(height: 16),
-              for (final section in sections) ...[
-                _NoteSectionCard(section: section),
+              _buildMetadataBanner(
+                note,
+                sectionCount: allSections.length,
+                allCollapsed: allCollapsed,
+                onToggleAll: () {
+                  setState(() {
+                    if (allCollapsed) {
+                      _collapsedSections.clear();
+                    } else {
+                      _collapsedSections.addAll(
+                        List.generate(allSections.length, (i) => i),
+                      );
+                    }
+                  });
+                },
+              ),
+              if (allSections.length > 1) ...[
                 const SizedBox(height: 12),
+                TextField(
+                  controller: _filterController,
+                  onChanged: (value) =>
+                      setState(() => _filterQuery = value.trim()),
+                  style: const TextStyle(color: AppTheme.textMain, fontSize: 14),
+                  decoration: InputDecoration(
+                    hintText: 'Filter study notes...',
+                    hintStyle: const TextStyle(color: AppTheme.textMuted),
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      color: AppTheme.textMuted,
+                    ),
+                    suffixIcon: _filterQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear Filter',
+                            onPressed: () {
+                              _filterController.clear();
+                              setState(() => _filterQuery = '');
+                            },
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: AppTheme.textMuted,
+                            ),
+                          ),
+                    filled: true,
+                    fillColor: AppTheme.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: AppTheme.borderSubtle),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: AppTheme.borderSubtle),
+                    ),
+                  ),
+                ),
               ],
+              const SizedBox(height: 14),
+              if (filteredSections.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 32),
+                  child: Center(
+                    child: Text(
+                      'No matching sections found.',
+                      style: TextStyle(color: AppTheme.textMuted),
+                    ),
+                  ),
+                )
+              else
+                for (final entry in filteredSections) ...[
+                  _NoteSectionCard(
+                    section: entry.section,
+                    isExpanded: !_collapsedSections.contains(entry.index),
+                    onToggleExpanded: () {
+                      setState(() {
+                        if (_collapsedSections.contains(entry.index)) {
+                          _collapsedSections.remove(entry.index);
+                        } else {
+                          _collapsedSections.add(entry.index);
+                        }
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                ],
             ],
           ),
         ),
@@ -408,14 +578,19 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
     );
   }
 
-  Widget _buildMetadataBanner(StudyNote note) {
+  Widget _buildMetadataBanner(
+    StudyNote note, {
+    required int sectionCount,
+    required bool allCollapsed,
+    required VoidCallback onToggleAll,
+  }) {
     final localUpdated = note.updatedAt.toLocal();
     final formattedDate =
         '${localUpdated.year}-${localUpdated.month.toString().padLeft(2, '0')}-${localUpdated.day.toString().padLeft(2, '0')} '
         '${localUpdated.hour.toString().padLeft(2, '0')}:${localUpdated.minute.toString().padLeft(2, '0')}';
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(14),
@@ -433,13 +608,18 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Saved locally · Updated $formattedDate',
+              'Saved · Updated $formattedDate',
               style: const TextStyle(
-                color: Color(0xFF94A3B8),
+                color: AppTheme.textMuted,
                 fontSize: 12,
               ),
             ),
           ),
+          if (sectionCount > 1)
+            TextButton(
+              onPressed: onToggleAll,
+              child: Text(allCollapsed ? 'Expand All' : 'Collapse All'),
+            ),
         ],
       ),
     );
@@ -507,38 +687,113 @@ List<_NoteSection> _parseNoteSections(String markdown) {
   return sections.where((s) => s.heading != null || s.lines.isNotEmpty).toList();
 }
 
-class _NoteSectionCard extends StatelessWidget {
+class _NoteSectionCard extends StatefulWidget {
   final _NoteSection section;
+  final bool isExpanded;
+  final VoidCallback onToggleExpanded;
 
-  const _NoteSectionCard({required this.section});
+  const _NoteSectionCard({
+    required this.section,
+    required this.isExpanded,
+    required this.onToggleExpanded,
+  });
+
+  @override
+  State<_NoteSectionCard> createState() => _NoteSectionCardState();
+}
+
+class _NoteSectionCardState extends State<_NoteSectionCard> {
+  bool _isFocused = false;
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final hasHeading = widget.section.heading != null;
+
+    final bodyContent =
+        (!hasHeading || widget.isExpanded) && widget.section.lines.isNotEmpty
+            ? Padding(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  hasHeading ? 0 : 16,
+                  16,
+                  14,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final line in widget.section.lines) _buildLine(line),
+                  ],
+                ),
+              )
+            : const SizedBox.shrink();
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.06),
+          color: _isFocused ? AppTheme.secondary : AppTheme.borderSubtle,
+          width: _isFocused ? 2.0 : 1.0,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (section.heading != null) ...[
-            Text(
-              section.heading!,
-              style: const TextStyle(
-                color: AppTheme.primary,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
+          if (hasHeading)
+            Semantics(
+              button: true,
+              expanded: widget.isExpanded,
+              label:
+                  '${widget.section.heading!}, ${widget.isExpanded ? 'expanded' : 'collapsed'}',
+              child: InkWell(
+                onTap: widget.onToggleExpanded,
+                onFocusChange: (value) {
+                  if (_isFocused != value) {
+                    setState(() => _isFocused = value);
+                  }
+                },
+                borderRadius: BorderRadius.circular(16),
+                child: ExcludeSemantics(
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.section.heading!,
+                            style: const TextStyle(
+                              color: AppTheme.primary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          widget.isExpanded
+                              ? Icons.expand_less_rounded
+                              : Icons.expand_more_rounded,
+                          color: AppTheme.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-            if (section.lines.isNotEmpty) const SizedBox(height: 10),
-          ],
-          for (final line in section.lines) _buildLine(line),
+          if (reduceMotion)
+            bodyContent
+          else
+            AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeInOut,
+              child: bodyContent,
+            ),
         ],
       ),
     );

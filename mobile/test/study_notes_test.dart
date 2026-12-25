@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/core/app_theme.dart';
 import 'package:mobile/models/study_note.dart';
 import 'package:mobile/screens/study_notes/study_notes_screen.dart';
 import 'package:mobile/services/document_storage_service.dart';
@@ -80,6 +81,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.darkTheme,
         home: StudyNotesScreen(
           documentId: 'doc_100',
           filePath: '/tmp/sample.pdf',
@@ -99,10 +101,15 @@ void main() {
     expect(find.text('Chapter Overview'), findsOneWidget);
     expect(find.text('First generated summary'), findsOneWidget);
 
-    // Copy works
+    // Copy works and shows check icon feedback
     await tester.tap(find.byTooltip('Copy Notes'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(copiedText, contains('First generated summary'));
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+
+    // Advance past 2s copied reset timer before navigating/disposing
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
 
     // Regenerate updates content
     await tester.tap(find.byTooltip('Regenerate Notes'));
@@ -112,6 +119,7 @@ void main() {
     // Reopening screen loads persisted note without calling generator again
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.darkTheme,
         home: StudyNotesScreen(
           documentId: 'doc_100',
           filePath: '/tmp/sample.pdf',
@@ -138,6 +146,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.darkTheme,
         home: StudyNotesScreen(
           documentId: 'doc_err',
           filePath: '/tmp/err.pdf',
@@ -159,5 +168,89 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Recovered notes'), findsOneWidget);
+  });
+
+  testWidgets('StudyNotesScreen supports collapsible sections, filtering, keyboard, and reduced motion', (
+    WidgetTester tester,
+  ) async {
+    await StudyNotesStorageService.saveNote(
+      StudyNote(
+        id: 'note_a11y',
+        documentId: 'doc_a11y',
+        title: 'Networks.pdf',
+        contentMarkdown:
+            '## TCP Protocol\n- Three-way handshake\n\n## UDP Protocol\n- Connectionless datagrams',
+        createdAt: DateTime.utc(2026, 12, 25),
+        updatedAt: DateTime.utc(2026, 12, 25),
+      ),
+    );
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: StudyNotesScreen(
+            documentId: 'doc_a11y',
+            filePath: '/tmp/net.pdf',
+            fileName: 'Networks.pdf',
+            generateNotes: ({required String filePath}) async => '',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Reduced motion swaps AnimatedSize out and sets AnimatedSwitcher duration to zero
+    final switcher = tester.widget<AnimatedSwitcher>(
+      find.byType(AnimatedSwitcher),
+    );
+    expect(switcher.duration, Duration.zero);
+    expect(find.byType(AnimatedSize), findsNothing);
+
+    expect(find.text('Three-way handshake'), findsOneWidget);
+    expect(find.text('Connectionless datagrams'), findsOneWidget);
+
+    // Collapse All hides section bodies
+    await tester.tap(find.text('Collapse All'));
+    await tester.pumpAndSettle();
+    expect(find.text('Three-way handshake'), findsNothing);
+    expect(find.text('Connectionless datagrams'), findsNothing);
+
+    // Expand All restores section bodies
+    await tester.tap(find.text('Expand All'));
+    await tester.pumpAndSettle();
+    expect(find.text('Three-way handshake'), findsOneWidget);
+
+    // Keyboard focus traversal & Enter toggles single section
+    final tcpHeader = find.text('TCP Protocol');
+    final tcpInkWell = find.ancestor(
+      of: tcpHeader,
+      matching: find.byType(InkWell),
+    );
+    for (var i = 0; i < 12; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final focusedCtx = FocusManager.instance.primaryFocus?.context;
+      if (focusedCtx != null &&
+          find
+              .ancestor(
+                of: find.byElementPredicate((e) => e == focusedCtx),
+                matching: tcpInkWell,
+              )
+              .evaluate()
+              .isNotEmpty) {
+        break;
+      }
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Three-way handshake'), findsNothing);
+
+    // Filter notes narrows down to matching section
+    await tester.enterText(find.byType(TextField), 'UDP');
+    await tester.pumpAndSettle();
+    expect(find.text('UDP Protocol'), findsOneWidget);
+    expect(find.text('TCP Protocol'), findsNothing);
   });
 }
