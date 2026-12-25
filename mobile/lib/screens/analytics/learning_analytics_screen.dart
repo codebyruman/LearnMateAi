@@ -34,25 +34,45 @@ class _LearningAnalyticsScreenState extends State<LearningAnalyticsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: AppTheme.surface,
-        foregroundColor: Colors.white,
+        foregroundColor: AppTheme.textMain,
         title: const Text('Learning Analytics'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh Analytics',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: _isLoading ? null : _loadAnalytics,
+            icon: const Icon(
+              Icons.refresh_rounded,
+              color: AppTheme.secondary,
+            ),
+          ),
+        ],
       ),
       body: SafeArea(
-        child: _isLoading || _summary == null
-            ? const Center(
-                child: CircularProgressIndicator(color: AppTheme.primary),
-              )
-            : _buildContent(_summary!),
+        child: AnimatedSwitcher(
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          child: _isLoading || _summary == null
+              ? const Center(
+                  key: ValueKey('loading_analytics'),
+                  child: CircularProgressIndicator(color: AppTheme.primary),
+                )
+              : _buildContent(_summary!),
+        ),
       ),
     );
   }
 
   Widget _buildContent(LearningAnalyticsSummary summary) {
     return RefreshIndicator(
+      key: const ValueKey('content_analytics'),
       onRefresh: _loadAnalytics,
       child: ListView(
         padding: const EdgeInsets.all(20),
@@ -111,6 +131,7 @@ class _LearningAnalyticsScreenState extends State<LearningAnalyticsScreen> {
             decoration: BoxDecoration(
               color: AppTheme.surface,
               borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppTheme.borderSubtle),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -118,7 +139,7 @@ class _LearningAnalyticsScreenState extends State<LearningAnalyticsScreen> {
                 const Text(
                   'Activity Breakdown',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: AppTheme.textMain,
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
@@ -163,39 +184,43 @@ class _LearningAnalyticsScreenState extends State<LearningAnalyticsScreen> {
             decoration: BoxDecoration(
               color: AppTheme.surface,
               borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppTheme.borderSubtle),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Study Planner & Storage',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Study Planner & Storage',
+                        style: TextStyle(
+                          color: AppTheme.textMain,
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Tasks: ${summary.completedTasks} done · ${summary.pendingTasks} pending',
-                      style: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 13,
+                      const SizedBox(height: 6),
+                      Text(
+                        'Tasks: ${summary.completedTasks} done · ${summary.pendingTasks} pending',
+                        style: const TextStyle(
+                          color: AppTheme.textMuted,
+                          fontSize: 13,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'PDF Storage: ${summary.formattedStorageSize}',
-                      style: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 13,
+                      const SizedBox(height: 4),
+                      Text(
+                        'PDF Storage: ${summary.formattedStorageSize}',
+                        style: const TextStyle(
+                          color: AppTheme.textMuted,
+                          fontSize: 13,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 12),
                 const Icon(
                   Icons.insights_rounded,
                   color: AppTheme.primary,
@@ -225,31 +250,35 @@ class _MetricTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, color: color, size: 24),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 19,
-              fontWeight: FontWeight.bold,
+    return Semantics(
+      label: '$label: $value',
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
+        decoration: BoxDecoration(
+          color: AppTheme.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppTheme.borderSubtle),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: color, size: 24),
+            const SizedBox(height: 8),
+            Text(
+              value,
+              style: const TextStyle(
+                color: AppTheme.textMain,
+                fontSize: 19,
+                fontWeight: FontWeight.bold,
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
-          ),
-        ],
+            const SizedBox(height: 4),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppTheme.textMuted, fontSize: 11),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -275,6 +304,7 @@ class _ProgressCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.borderSubtle),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -285,7 +315,7 @@ class _ProgressCard extends StatelessWidget {
               Text(
                 title,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: AppTheme.textMain,
                   fontSize: 15,
                   fontWeight: FontWeight.bold,
                 ),
@@ -303,15 +333,19 @@ class _ProgressCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             subtitle,
-            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+            style: const TextStyle(color: AppTheme.textMuted, fontSize: 12),
           ),
           const SizedBox(height: 10),
-          LinearProgressIndicator(
-            value: percentage / 100,
-            backgroundColor: AppTheme.background,
-            color: color,
-            minHeight: 7,
-            borderRadius: BorderRadius.circular(4),
+          Semantics(
+            label: title,
+            value: '$percentage%',
+            child: LinearProgressIndicator(
+              value: percentage / 100,
+              backgroundColor: AppTheme.background,
+              color: color,
+              minHeight: 7,
+              borderRadius: BorderRadius.circular(4),
+            ),
           ),
         ],
       ),
@@ -337,33 +371,40 @@ class _BreakdownRow extends StatelessWidget {
     final ratio = total == 0 ? 0.0 : count / total;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(color: Color(0xFFE2E8F0), fontSize: 13),
-              ),
-              Text(
-                '$count',
-                style: const TextStyle(
-                  color: Color(0xFF94A3B8),
-                  fontWeight: FontWeight.w600,
+      child: Semantics(
+        label: label,
+        value: '$count sessions',
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Color(0xFFE2E8F0),
+                    fontSize: 13,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 5),
-          LinearProgressIndicator(
-            value: ratio,
-            backgroundColor: AppTheme.background,
-            color: color,
-            minHeight: 5,
-            borderRadius: BorderRadius.circular(4),
-          ),
-        ],
+                Text(
+                  '$count',
+                  style: const TextStyle(
+                    color: AppTheme.textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            LinearProgressIndicator(
+              value: ratio,
+              backgroundColor: AppTheme.background,
+              color: color,
+              minHeight: 5,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ],
+        ),
       ),
     );
   }

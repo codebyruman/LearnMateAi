@@ -238,11 +238,34 @@ void main() {
     expect(find.text('ruman@learnmate.ai · Goal 50 min/day'), findsOneWidget);
     expect(find.text('http://10.0.2.2:8000'), findsOneWidget);
 
-    await tester.pumpWidget(const MaterialApp(home: LearningAnalyticsScreen()));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const MediaQuery(
+          data: MediaQueryData(disableAnimations: true),
+          child: LearningAnalyticsScreen(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Quiz Accuracy'), findsOneWidget);
     expect(find.text('Flashcard Mastery'), findsOneWidget);
     expect(find.text('Activity Breakdown'), findsOneWidget);
+
+    final switcher = tester.widget<AnimatedSwitcher>(
+      find.ancestor(
+        of: find.byKey(const ValueKey('content_analytics')),
+        matching: find.byType(AnimatedSwitcher),
+      ),
+    );
+    expect(switcher.duration, Duration.zero);
+
+    final refreshBtn = find.widgetWithIcon(IconButton, Icons.refresh_rounded);
+    final refreshSize = tester.getSize(refreshBtn);
+    expect(refreshSize.width, greaterThanOrEqualTo(48));
+    expect(refreshSize.height, greaterThanOrEqualTo(48));
+    await tester.tap(refreshBtn);
+    await tester.pumpAndSettle();
   });
 }
