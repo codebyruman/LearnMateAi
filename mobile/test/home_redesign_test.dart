@@ -8,6 +8,7 @@ import 'package:mobile/core/app_theme.dart';
 import 'package:mobile/screens/home/home_screen.dart';
 import 'package:mobile/screens/study_notes/study_notes_screen.dart';
 import 'package:mobile/widgets/action_card.dart';
+import 'package:mobile/widgets/main_navigation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -162,5 +163,38 @@ void main() {
     } finally {
       tempDir.deleteSync(recursive: true);
     }
+  });
+
+  testWidgets('AppTheme deep navy palette and elevated bottom navigation render cleanly', (
+    WidgetTester tester,
+  ) async {
+    expect(AppTheme.background, const Color(0xFF101426));
+    expect(AppTheme.surface, const Color(0xFF191E32));
+    expect(AppTheme.surfaceElevated, const Color(0xFF222943));
+    expect(AppTheme.border, const Color(0xFF343B59));
+    expect(
+      AppTheme.darkTheme.navigationBarTheme.backgroundColor,
+      AppTheme.surfaceElevated,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const MainNavigation(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final navDecorated = tester.widget<DecoratedBox>(
+      find.ancestor(
+        of: find.byType(NavigationBar),
+        matching: find.byType(DecoratedBox),
+      ),
+    );
+    final boxDeco = navDecorated.decoration as BoxDecoration;
+    expect(
+      boxDeco.border,
+      const Border(top: BorderSide(color: AppTheme.border, width: 1)),
+    );
   });
 }

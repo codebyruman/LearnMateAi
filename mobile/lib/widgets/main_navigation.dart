@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import '../core/app_theme.dart';
 import '../screens/library/library_screen.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/history/history_screen.dart';
@@ -39,16 +40,22 @@ class _MainNavigationState extends State<MainNavigation> {
         children: screens,
       ),
 
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(
+            top: BorderSide(color: AppTheme.border, width: 1),
+          ),
+        ),
+        child: NavigationBar(
+          selectedIndex: selectedIndex,
 
-        onDestinationSelected: (int index) {
-          setState(() {
-            selectedIndex = index;
-          });
-        },
+          onDestinationSelected: (int index) {
+            setState(() {
+              selectedIndex = index;
+            });
+          },
 
-        destinations: const [
+          destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home_rounded),
@@ -64,12 +71,13 @@ class _MainNavigationState extends State<MainNavigation> {
             selectedIcon: Icon(Icons.history_rounded),
             label: 'History',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Profile',
-          ),
-        ],
+            NavigationDestination(
+              icon: Icon(Icons.person_outline_rounded),
+              selectedIcon: Icon(Icons.person_rounded),
+              label: 'Profile',
+            ),
+          ],
+        ),
       ),
     );
   }

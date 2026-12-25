@@ -99,10 +99,24 @@ class _HomeScreenState extends State<HomeScreen> {
     final latestDoc = _documents.isNotEmpty ? _documents.last : null;
 
     return Scaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppTheme.background,
+          gradient: RadialGradient(
+            center: const Alignment(-0.75, -0.85),
+            radius: 1.35,
+            colors: [
+              AppTheme.primary.withValues(alpha: 0.11),
+              AppTheme.secondary.withValues(alpha: 0.05),
+              AppTheme.background,
+            ],
+            stops: const [0.0, 0.42, 1.0],
+          ),
+        ),
+        child: SafeArea(
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -139,9 +153,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           width: 48,
                           height: 48,
                           decoration: BoxDecoration(
-                            color: AppTheme.surface,
+                            color: AppTheme.surfaceElevated,
                             shape: BoxShape.circle,
-                            border: Border.all(color: AppTheme.borderSubtle),
+                            border: Border.all(color: AppTheme.border),
                           ),
                           child: const Icon(
                             Icons.person_outline_rounded,
@@ -232,9 +246,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           foregroundColor: AppTheme.textMain,
                           backgroundColor: AppTheme.surface,
                           minimumSize: const Size(0, 48),
-                          side: BorderSide(
-                            color: AppTheme.secondary.withValues(alpha: 0.3),
-                          ),
+                          side: const BorderSide(color: AppTheme.border),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
@@ -260,9 +272,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           foregroundColor: AppTheme.textMain,
                           backgroundColor: AppTheme.surface,
                           minimumSize: const Size(0, 48),
-                          side: BorderSide(
-                            color: AppTheme.primary.withValues(alpha: 0.3),
-                          ),
+                          side: const BorderSide(color: AppTheme.border),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
@@ -323,6 +333,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

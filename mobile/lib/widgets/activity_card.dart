@@ -74,8 +74,15 @@ class _ActivityCardState extends State<ActivityCard> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: widget.color.withValues(alpha: 0.16),
+                      color: Color.alphaBlend(
+                        widget.color.withValues(alpha: 0.14),
+                        AppTheme.surfaceElevated,
+                      ),
                       borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: widget.color.withValues(alpha: 0.28),
+                        width: 1.0,
+                      ),
                     ),
                     child: Icon(
                       widget.icon,

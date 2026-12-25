@@ -31,7 +31,9 @@ class _ActionCardState extends State<ActionCard> {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final borderColor = _isFocused
         ? AppTheme.secondary
-        : widget.color.withValues(alpha: _isPressed ? 0.55 : 0.28);
+        : (_isPressed
+            ? widget.color.withValues(alpha: 0.55)
+            : AppTheme.border);
 
     return Semantics(
       button: true,
@@ -43,7 +45,7 @@ class _ActionCardState extends State<ActionCard> {
             : const Duration(milliseconds: 120),
         curve: Curves.easeOut,
         child: Material(
-          color: AppTheme.surface,
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(20),
           child: InkWell(
             onTap: widget.onTap,
@@ -59,58 +61,77 @@ class _ActionCardState extends State<ActionCard> {
             },
             borderRadius: BorderRadius.circular(20),
             child: ExcludeSemantics(
-              child: Container(
+              child: Ink(
                 padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: borderColor,
-                  width: _isFocused ? 2.0 : 1.2,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color.lerp(
+                        AppTheme.surface,
+                        AppTheme.surfaceElevated,
+                        0.55,
+                      )!,
+                      AppTheme.surface,
+                    ],
+                  ),
+                  border: Border.all(
+                    color: borderColor,
+                    width: _isFocused ? 2.0 : 1.2,
+                  ),
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: widget.color.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Color.alphaBlend(
+                          widget.color.withValues(alpha: 0.14),
+                          AppTheme.surfaceElevated,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: widget.color.withValues(alpha: 0.35),
+                          width: 1.0,
+                        ),
+                      ),
+                      child: Icon(
+                        widget.icon,
+                        color: widget.color,
+                        size: 25,
+                      ),
                     ),
-                    child: Icon(
-                      widget.icon,
-                      color: widget.color,
-                      size: 25,
+                    const Spacer(),
+                    Text(
+                      widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppTheme.textMain,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    widget.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppTheme.textMain,
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
+                    const SizedBox(height: 6),
+                    Text(
+                      widget.subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.textMuted,
+                        height: 1.4,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    widget.subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppTheme.textMuted,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
       ),
     );
   }

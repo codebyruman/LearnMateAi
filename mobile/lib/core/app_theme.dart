@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  // Core brand colors (preserved)
-  static const Color background = Color(0xFF0B0D17);
-  static const Color surface = Color(0xFF151827);
-  static const Color surfaceElevated = Color(0xFF1C2135);
+  // Core brand and surface palette
+  static const Color background = Color(0xFF101426);
+  static const Color surface = Color(0xFF191E32);
+  static const Color surfaceElevated = Color(0xFF222943);
+  static const Color border = Color(0xFF343B59);
   static const Color primary = Color(0xFF8B5CF6);
   static const Color secondary = Color(0xFF38BDF8);
 
@@ -16,16 +17,20 @@ class AppTheme {
   static const Color textMain = Color(0xFFF8FAFC);
   static const Color textMuted = Color(0xFF94A3B8);
   static const Color textSubtle = Color(0xFF64748B);
-  static const Color borderSubtle = Color(0x14FFFFFF);
+  static const Color borderSubtle = border;
 
   static ThemeData darkTheme = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     scaffoldBackgroundColor: background,
+    cardColor: surface,
+    dividerColor: border,
     colorScheme: const ColorScheme.dark(
       primary: primary,
       secondary: secondary,
       surface: surface,
+      surfaceContainerHighest: surfaceElevated,
+      outline: border,
       onPrimary: Colors.white,
       onSecondary: background,
       onSurface: textMain,
@@ -47,7 +52,9 @@ class AppTheme {
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: surface,
+      backgroundColor: surfaceElevated,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
       indicatorColor: primary.withValues(alpha: 0.22),
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
