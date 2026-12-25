@@ -25,10 +25,10 @@ Development follows a **Portfolio-first, Production-later** strategy to deliver 
 - [x] **AI Flashcards:** Flip-card revision UI powered by Gemini.
 - [x] **Study History:** Chronological log of reading, summaries, and quizzes.
 
-## Phase 4: Planning & Analytics (Planned)
-- [ ] **Study Planner:** Schedule revision sessions and track exam deadlines.
-- [ ] **Learning Analytics:** Visual progress charts and quiz performance trends.
-- [ ] **My Profile:** App preferences, storage management, and theme/reader settings.
+## Phase 4: Planning & Analytics (Completed)
+- [x] **Study Planner:** Schedule revision sessions and track exam deadlines.
+- [x] **Learning Analytics:** Visual progress charts and quiz performance trends.
+- [x] **My Profile:** App preferences, storage management, and backend URL settings.
 
 ## Phase 5: Production Deployment & Play Store (Planned)
 - [ ] Deploy FastAPI backend to cloud hosting with HTTPS/TLS.

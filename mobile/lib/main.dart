@@ -1,10 +1,12 @@
-
 import 'package:flutter/material.dart';
 import 'core/app_theme.dart';
+import 'services/profile_storage_service.dart';
 import 'widgets/main_navigation.dart';
 
 // Application entry point
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await ProfileStorageService.getProfile();
   runApp(const LearnMateApp());
 }
 

@@ -1,6 +1,6 @@
 # ROADMAP.md
 
-> **Current Phase**: Phase 4 — Study Planner, Analytics & Profile
+> **Current Phase**: Phase 5 — Production Deployment & Hardening
 > **Milestone**: v1.0 (Portfolio-Ready)
 
 ## Must-Haves (from SPEC)
@@ -28,7 +28,7 @@
 **Requirements**: REQ-04, REQ-05, REQ-06, REQ-07
 
 ### Phase 4: Study Planner, Analytics & Profile
-**Status**: 🔄 In Progress
+**Status**: ✅ Complete
 **Objective**: Implement Study Planner & scheduling, Learning Analytics, and functional My Profile settings/storage management.
 **Requirements**: REQ-08, REQ-09
 

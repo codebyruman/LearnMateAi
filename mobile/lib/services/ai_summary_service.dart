@@ -7,12 +7,10 @@ import 'package:http/http.dart' as http;
 import '../core/constants/api_constants.dart';
 
 class AiSummaryService {
-  static const String baseUrl = ApiConstants.baseUrl;
-
   static Future<String> summarizePdf({
     required String filePath,
   }) async {
-    final uri = Uri.parse('$baseUrl/summarize-pdf');
+    final uri = Uri.parse('${ApiConstants.baseUrl}/summarize-pdf');
 
     // Create a multipart request to upload the PDF.
     final request = http.MultipartRequest('POST', uri);

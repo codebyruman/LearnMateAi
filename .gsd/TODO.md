@@ -6,5 +6,5 @@
 - [x] Phase 1: Foundation stabilization
 - [x] Phase 2: Dedicated AI Study Notes experience
 - [x] Phase 3: Chat with PDF, AI Quiz, AI Flashcards, and Study History & Live Home Dashboard
-- [ ] Phase 4: Study Planner, Learning Analytics, and My Profile (`/plan 4`)
-- [ ] Phase 5: Production Deployment & Hardening
+- [x] Phase 4: Study Planner, Learning Analytics, and My Profile
+- [ ] Phase 5: Production Deployment & Hardening (`/plan 5`)

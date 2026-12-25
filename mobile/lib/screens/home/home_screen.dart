@@ -7,6 +7,8 @@ import '../../services/document_storage_service.dart';
 import '../../services/study_history_service.dart';
 import '../../widgets/action_card.dart';
 import '../../widgets/activity_card.dart';
+import '../analytics/learning_analytics_screen.dart';
+import '../planner/study_planner_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final ValueChanged<int>? onNavigateTab;
@@ -288,6 +290,64 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: const Color(0xFF38BDF8),
                       onTap: () =>
                           _launchQuickTool('flashcards', 'AI Flashcards'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const StudyPlannerScreen(),
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.event_note_rounded,
+                          color: AppTheme.secondary,
+                        ),
+                        label: const Text('Study Planner'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          backgroundColor: AppTheme.surface,
+                          side: BorderSide(
+                            color: AppTheme.secondary.withValues(alpha: 0.3),
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const LearningAnalyticsScreen(),
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.insights_rounded,
+                          color: AppTheme.primary,
+                        ),
+                        label: const Text('Analytics'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          backgroundColor: AppTheme.surface,
+                          side: BorderSide(
+                            color: AppTheme.primary.withValues(alpha: 0.3),
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),

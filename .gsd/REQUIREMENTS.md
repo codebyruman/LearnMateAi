@@ -9,6 +9,6 @@
 | REQ-05 | AI Quiz Generator with multiple-choice questions, scoring, and explanations | SPEC goal 3 | Done |
 | REQ-06 | AI Flashcards Generator with flip-card active recall UI | SPEC goal 3 | Done |
 | REQ-07 | Real Study History tracking and live Home Dashboard integration | SPEC goal 3 | Done |
-| REQ-08 | Study Planner and Learning Analytics screens backed by persisted study data | SPEC goal 4 | Pending |
-| REQ-09 | Functional My Profile screen (user preferences, storage stats, backend URL/settings) | SPEC goal 4 | Pending |
+| REQ-08 | Study Planner and Learning Analytics screens backed by persisted study data | SPEC goal 4 | Done |
+| REQ-09 | Functional My Profile screen (user preferences, storage stats, backend URL/settings) | SPEC goal 4 | Done |
 | REQ-10 | Production hardening (cloud hosting, HTTPS/TLS, auth, cloud DB/storage, rate limiting, Play Store readiness) | SPEC goal 4 | Pending |
