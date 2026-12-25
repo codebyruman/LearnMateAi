@@ -40,6 +40,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
 
   String _selectedDifficulty = 'medium';
   int _selectedCount = 5;
+  bool _showSetup = false;
 
   // Active quiz session state
   int _currentIndex = 0;
@@ -101,6 +102,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
       if (!mounted) return;
       setState(() {
         _questions = questions;
+        _showSetup = false;
         _resetSessionState();
         _isGenerating = false;
       });
@@ -180,11 +182,13 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: AppTheme.surface,
-        foregroundColor: Colors.white,
+        foregroundColor: AppTheme.textMain,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -198,15 +202,27 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 12,
-                color: Color(0xFF94A3B8),
+                color: AppTheme.textMuted,
               ),
             ),
           ],
         ),
-        actions: _questions.isNotEmpty && !_isGenerating
+        actions: _questions.isNotEmpty && !_isGenerating && !_showSetup
             ? [
                 IconButton(
+                  tooltip: 'Quiz Setup',
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  onPressed: () => setState(() => _showSetup = true),
+                  icon: const Icon(
+                    Icons.tune_rounded,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+                IconButton(
                   tooltip: 'Generate New Quiz',
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
                   onPressed: _generateNewQuiz,
                   icon: const Icon(
                     Icons.refresh_rounded,
@@ -216,19 +232,28 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
               ]
             : null,
       ),
-      body: SafeArea(child: _buildBody()),
+      body: SafeArea(
+        child: AnimatedSwitcher(
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          child: _buildBody(reduceMotion),
+        ),
+      ),
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody(bool reduceMotion) {
     if (_isLoadingSaved) {
       return const Center(
+        key: ValueKey('loading_quiz'),
         child: CircularProgressIndicator(color: AppTheme.primary),
       );
     }
 
     if (_isGenerating) {
       return const Center(
+        key: ValueKey('generating_quiz'),
         child: Padding(
           padding: EdgeInsets.all(32),
           child: Column(
@@ -240,7 +265,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                 'Creating practice questions from your PDF...',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Color(0xFFF8FAFC),
+                  color: AppTheme.textMain,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
@@ -253,6 +278,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
 
     if (_errorMessage != null && _questions.isEmpty) {
       return Center(
+        key: const ValueKey('error_quiz'),
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(
@@ -267,7 +293,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
               const Text(
                 'Could Not Generate Quiz',
                 style: TextStyle(
-                  color: Color(0xFFF8FAFC),
+                  color: AppTheme.textMain,
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
@@ -276,7 +302,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
               Text(
                 _errorMessage!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+                style: const TextStyle(color: AppTheme.textMuted, fontSize: 13),
               ),
               const SizedBox(height: 24),
               ElevatedButton.icon(
@@ -286,6 +312,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primary,
                   foregroundColor: Colors.white,
+                  minimumSize: const Size(140, 48),
                 ),
               ),
             ],
@@ -294,7 +321,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
       );
     }
 
-    if (_questions.isEmpty) {
+    if (_questions.isEmpty || _showSetup) {
       return _buildSetupView();
     }
 
@@ -302,11 +329,12 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
       return _buildResultsView();
     }
 
-    return _buildQuestionView();
+    return _buildQuestionView(reduceMotion);
   }
 
   Widget _buildSetupView() {
     return SingleChildScrollView(
+      key: const ValueKey('setup_quiz'),
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -333,7 +361,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                 const Text(
                   'Test Your Understanding',
                   style: TextStyle(
-                    color: Color(0xFFF8FAFC),
+                    color: AppTheme.textMain,
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
                   ),
@@ -342,7 +370,11 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                 const Text(
                   'Generate multiple-choice questions with instant explanations from this PDF.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+                  style: TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 13,
+                    height: 1.45,
+                  ),
                 ),
               ],
             ),
@@ -351,7 +383,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
           const Text(
             'Difficulty',
             style: TextStyle(
-              color: Color(0xFFF8FAFC),
+              color: AppTheme.textMain,
               fontSize: 15,
               fontWeight: FontWeight.bold,
             ),
@@ -359,6 +391,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
           const SizedBox(height: 10),
           Wrap(
             spacing: 10,
+            runSpacing: 8,
             children: ['easy', 'medium', 'hard'].map((level) {
               final selected = _selectedDifficulty == level;
               return ChoiceChip(
@@ -366,8 +399,12 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                 selected: selected,
                 selectedColor: AppTheme.primary,
                 backgroundColor: AppTheme.surface,
+                side: BorderSide(
+                  color: selected ? AppTheme.primary : AppTheme.borderSubtle,
+                ),
                 labelStyle: TextStyle(
-                  color: selected ? Colors.white : const Color(0xFF94A3B8),
+                  color: selected ? Colors.white : AppTheme.textMuted,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
                 ),
                 onSelected: (_) {
                   setState(() => _selectedDifficulty = level);
@@ -379,7 +416,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
           const Text(
             'Questions',
             style: TextStyle(
-              color: Color(0xFFF8FAFC),
+              color: AppTheme.textMain,
               fontSize: 15,
               fontWeight: FontWeight.bold,
             ),
@@ -387,6 +424,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
           const SizedBox(height: 10),
           Wrap(
             spacing: 10,
+            runSpacing: 8,
             children: [5, 10].map((count) {
               final selected = _selectedCount == count;
               return ChoiceChip(
@@ -394,8 +432,12 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                 selected: selected,
                 selectedColor: AppTheme.primary,
                 backgroundColor: AppTheme.surface,
+                side: BorderSide(
+                  color: selected ? AppTheme.primary : AppTheme.borderSubtle,
+                ),
                 labelStyle: TextStyle(
-                  color: selected ? Colors.white : const Color(0xFF94A3B8),
+                  color: selected ? Colors.white : AppTheme.textMuted,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
                 ),
                 onSelected: (_) {
                   setState(() => _selectedCount = count);
@@ -413,19 +455,38 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primary,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16),
+                minimumSize: const Size(double.infinity, 50),
+                padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
               ),
             ),
           ),
+          if (_questions.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => setState(() => _showSetup = false),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.textMain,
+                  minimumSize: const Size(double.infinity, 48),
+                  side: const BorderSide(color: AppTheme.borderSubtle),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: const Text('Resume Current Quiz'),
+              ),
+            ),
+          ],
           if (_attempts.isNotEmpty) ...[
             const SizedBox(height: 28),
             const Text(
               'Previous Attempts',
               style: TextStyle(
-                color: Color(0xFFF8FAFC),
+                color: AppTheme.textMain,
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
               ),
@@ -438,6 +499,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                 decoration: BoxDecoration(
                   color: AppTheme.surface,
                   borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.borderSubtle),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -462,176 +524,175 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
     );
   }
 
-  Widget _buildQuestionView() {
+  Widget _buildQuestionView(bool reduceMotion) {
     final question = _questions[_currentIndex];
     final progress = (_currentIndex + 1) / _questions.length;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_errorMessage != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _errorMessage!,
-                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
-              ),
-            ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Question ${_currentIndex + 1} of ${_questions.length}',
-                style: const TextStyle(
-                  color: AppTheme.secondary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Text(
-                '${(progress * 100).round()}%',
-                style: const TextStyle(color: Color(0xFF94A3B8)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: progress,
-            backgroundColor: AppTheme.surface,
-            color: AppTheme.primary,
-            minHeight: 6,
-            borderRadius: BorderRadius.circular(4),
-          ),
-          const SizedBox(height: 20),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppTheme.surface,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Text(
-              question.question,
-              style: const TextStyle(
-                color: Color(0xFFF8FAFC),
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                height: 1.45,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          for (var i = 0; i < question.options.length; i++)
-            _buildOptionCard(question, i),
-          if (_answerChecked) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppTheme.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: AppTheme.secondary.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Explanation',
-                    style: TextStyle(
-                      color: AppTheme.secondary,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
+    return Column(
+      key: const ValueKey('question_quiz'),
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_errorMessage != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      _errorMessage!,
+                      style: const TextStyle(
+                        color: Colors.redAccent,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    question.explanation,
-                    style: const TextStyle(
-                      color: Color(0xFFE2E8F0),
-                      fontSize: 13,
-                      height: 1.45,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Question ${_currentIndex + 1} of ${_questions.length}',
+                      style: const TextStyle(
+                        color: AppTheme.secondary,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _selectedOption == null
-                  ? null
-                  : (_answerChecked ? _nextOrFinish : _checkAnswer),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primary,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 15),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                    Text(
+                      '${(progress * 100).round()}%',
+                      style: const TextStyle(color: AppTheme.textMuted),
+                    ),
+                  ],
                 ),
-              ),
-              child: Text(
-                _answerChecked
-                    ? (_currentIndex + 1 < _questions.length
-                        ? 'Next Question'
-                        : 'Finish Quiz')
-                    : 'Check Answer',
-              ),
+                const SizedBox(height: 8),
+                Semantics(
+                  label: 'Quiz progress',
+                  value: '${(progress * 100).round()}%',
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    backgroundColor: AppTheme.surface,
+                    color: AppTheme.primary,
+                    minHeight: 6,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                AnimatedSwitcher(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  child: Column(
+                    key: ValueKey('question_$_currentIndex'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppTheme.borderSubtle),
+                        ),
+                        child: Text(
+                          question.question,
+                          style: const TextStyle(
+                            color: AppTheme.textMain,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            height: 1.45,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      for (var i = 0; i < question.options.length; i++)
+                        _QuizOptionCard(
+                          letter: String.fromCharCode(65 + i),
+                          text: question.options[i],
+                          isSelected: _selectedOption == i,
+                          isCorrect: question.correctIndex == i,
+                          answerChecked: _answerChecked,
+                          onTap: _answerChecked
+                              ? null
+                              : () {
+                                  setState(() => _selectedOption = i);
+                                },
+                        ),
+                      if (_answerChecked) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AppTheme.surfaceElevated,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppTheme.secondary.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Explanation',
+                                style: TextStyle(
+                                  color: AppTheme.secondary,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                question.explanation,
+                                style: const TextStyle(
+                                  color: Color(0xFFE2E8F0),
+                                  fontSize: 13,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildOptionCard(QuizQuestion question, int index) {
-    final isSelected = _selectedOption == index;
-    final isCorrect = question.correctIndex == index;
-
-    Color borderColor = Colors.white.withValues(alpha: 0.08);
-    Color fillColor = AppTheme.surface;
-
-    if (_answerChecked) {
-      if (isCorrect) {
-        borderColor = const Color(0xFF22C55E);
-        fillColor = const Color(0xFF22C55E).withValues(alpha: 0.14);
-      } else if (isSelected) {
-        borderColor = Colors.redAccent;
-        fillColor = Colors.redAccent.withValues(alpha: 0.14);
-      }
-    } else if (isSelected) {
-      borderColor = AppTheme.primary;
-      fillColor = AppTheme.primary.withValues(alpha: 0.18);
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        onTap: _answerChecked
-            ? null
-            : () {
-                setState(() => _selectedOption = index);
-              },
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(
-            color: fillColor,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: borderColor, width: 1.3),
-          ),
-          child: Text(
-            question.options[index],
-            style: const TextStyle(color: Color(0xFFE2E8F0), fontSize: 14),
           ),
         ),
-      ),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          decoration: const BoxDecoration(
+            color: AppTheme.surface,
+            border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
+          ),
+          child: ElevatedButton(
+            onPressed: _selectedOption == null
+                ? null
+                : (_answerChecked ? _nextOrFinish : _checkAnswer),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primary,
+              disabledBackgroundColor:
+                  AppTheme.primary.withValues(alpha: 0.25),
+              foregroundColor: Colors.white,
+              disabledForegroundColor: AppTheme.textMuted,
+              minimumSize: const Size(double.infinity, 50),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            child: Text(
+              _answerChecked
+                  ? (_currentIndex + 1 < _questions.length
+                      ? 'Next Question'
+                      : 'Finish Quiz')
+                  : 'Check Answer',
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -642,6 +703,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
     final pct = latest?.percentage ?? 0;
 
     return SingleChildScrollView(
+      key: const ValueKey('results_quiz'),
       padding: const EdgeInsets.all(24),
       child: Column(
         children: [
@@ -649,7 +711,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: AppTheme.surface,
+              color: AppTheme.surfaceElevated,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: AppTheme.primary.withValues(alpha: 0.35),
@@ -666,7 +728,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                 Text(
                   '$score / $total Correct',
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: AppTheme.textMain,
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
                   ),
@@ -692,9 +754,13 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                     setState(_resetSessionState);
                   },
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
+                    foregroundColor: AppTheme.textMain,
                     side: const BorderSide(color: AppTheme.primary),
+                    minimumSize: const Size(0, 48),
                     padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                   child: const Text('Retake Quiz'),
                 ),
@@ -706,7 +772,11 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primary,
                     foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 48),
                     padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                   child: const Text('New Quiz'),
                 ),
@@ -722,6 +792,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
               decoration: BoxDecoration(
                 color: AppTheme.surface,
                 borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.borderSubtle),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -729,7 +800,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                   Text(
                     'Q${i + 1}: ${_questions[i].question}',
                     style: const TextStyle(
-                      color: Colors.white,
+                      color: AppTheme.textMain,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -745,6 +816,130 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _QuizOptionCard extends StatefulWidget {
+  final String letter;
+  final String text;
+  final bool isSelected;
+  final bool isCorrect;
+  final bool answerChecked;
+  final VoidCallback? onTap;
+
+  const _QuizOptionCard({
+    required this.letter,
+    required this.text,
+    required this.isSelected,
+    required this.isCorrect,
+    required this.answerChecked,
+    required this.onTap,
+  });
+
+  @override
+  State<_QuizOptionCard> createState() => _QuizOptionCardState();
+}
+
+class _QuizOptionCardState extends State<_QuizOptionCard> {
+  bool _isFocused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    Color borderColor =
+        _isFocused ? AppTheme.secondary : AppTheme.borderSubtle;
+    Color fillColor = AppTheme.surface;
+    Color badgeColor = AppTheme.surfaceElevated;
+    Color badgeTextColor = AppTheme.textMuted;
+    IconData? trailingIcon;
+    Color? trailingColor;
+
+    if (widget.answerChecked) {
+      if (widget.isCorrect) {
+        borderColor = const Color(0xFF22C55E);
+        fillColor = const Color(0xFF22C55E).withValues(alpha: 0.14);
+        badgeColor = const Color(0xFF22C55E).withValues(alpha: 0.25);
+        badgeTextColor = const Color(0xFF22C55E);
+        trailingIcon = Icons.check_circle_rounded;
+        trailingColor = const Color(0xFF22C55E);
+      } else if (widget.isSelected) {
+        borderColor = Colors.redAccent;
+        fillColor = Colors.redAccent.withValues(alpha: 0.14);
+        badgeColor = Colors.redAccent.withValues(alpha: 0.25);
+        badgeTextColor = Colors.redAccent;
+        trailingIcon = Icons.cancel_rounded;
+        trailingColor = Colors.redAccent;
+      }
+    } else if (widget.isSelected) {
+      borderColor = _isFocused ? AppTheme.secondary : AppTheme.primary;
+      fillColor = AppTheme.primary.withValues(alpha: 0.18);
+      badgeColor = AppTheme.primary;
+      badgeTextColor = Colors.white;
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Semantics(
+        button: true,
+        selected: widget.isSelected,
+        enabled: !widget.answerChecked,
+        label: 'Option ${widget.letter}: ${widget.text}',
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: InkWell(
+            onTap: widget.onTap,
+            onFocusChange: (focused) => setState(() => _isFocused = focused),
+            borderRadius: BorderRadius.circular(14),
+            child: Ink(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              decoration: BoxDecoration(
+                color: fillColor,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: borderColor,
+                  width: _isFocused || widget.isSelected ? 1.6 : 1.2,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: badgeColor,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      widget.letter,
+                      style: TextStyle(
+                        color: badgeTextColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      widget.text,
+                      style: const TextStyle(
+                        color: Color(0xFFE2E8F0),
+                        fontSize: 14,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                  if (trailingIcon != null) ...[
+                    const SizedBox(width: 8),
+                    Icon(trailingIcon, color: trailingColor, size: 20),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

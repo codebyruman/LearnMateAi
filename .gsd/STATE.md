@@ -1,5 +1,5 @@
 ---
-updated: 2026-12-25T16:20:00+05:30
+updated: 2026-12-25T16:28:00+05:30
 ---
 
 # Project State
@@ -13,9 +13,9 @@ updated: 2026-12-25T16:20:00+05:30
 
 ## Last Action
 
-- Completed UI/UX Redesign Increment 5 (Chat with PDF) using Open UI (`1318370325`, `1182766116`):
-  - Redesigned `ChatPdfScreen` with `AppTheme` tokens, disabled empty Send guard, keyboard `TextInputAction.send`, `48x48dp` Copy Answer button with 2s check feedback, Suggested Questions sheet (`FocusScope` + `AnimationStyle.noAnimation` under reduced motion), Jump to Latest FAB, and reduced-motion `AnimatedSwitcher` / `jumpTo` scrolling
-  - Verified `flutter analyze` (0 issues) and `flutter test --timeout 20s` (32/32 passed)
+- Completed UI/UX Redesign Increment 6 (AI Quiz) using Open UI (`1810394584`, `1844401057`):
+  - Redesigned `QuizPdfScreen` with `AppTheme` tokens, sticky bottom primary action bar, `_QuizOptionCard` (`A–D` badges, `>=52dp` touch height, keyboard focus border, `Semantics`, instant check/error icons), AppBar `Quiz Setup` (`Resume Current Quiz`), and reduced-motion `AnimatedSwitcher`
+  - Verified `flutter analyze` (0 issues) and `flutter test --timeout 20s` (33/33 passed)
 
 ## Next Steps
 

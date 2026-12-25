@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/core/app_theme.dart';
 import 'package:mobile/models/quiz_question.dart';
 import 'package:mobile/screens/quiz_pdf/quiz_pdf_screen.dart';
 import 'package:mobile/services/document_storage_service.dart';
@@ -83,6 +84,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.darkTheme,
         home: QuizPdfScreen(
           documentId: 'doc_quiz_1',
           filePath: '/tmp/cpu.pdf',
@@ -121,5 +123,88 @@ void main() {
     final attempts = await QuizStorageService.getAttempts('doc_quiz_1');
     expect(attempts.length, 1);
     expect(attempts.first.score, 2);
+  });
+
+  testWidgets(
+      'QuizPdfScreen supports difficulty selection, option states, setup return, and reduced motion',
+      (WidgetTester tester) async {
+    int? capturedCount;
+    String? capturedDifficulty;
+
+    Future<List<QuizQuestion>> mockGenerator({
+      required String filePath,
+      int numQuestions = 5,
+      String difficulty = 'medium',
+    }) async {
+      capturedCount = numQuestions;
+      capturedDifficulty = difficulty;
+      return const [
+        QuizQuestion(
+          id: 'q1',
+          question: 'Which data structure is FIFO?',
+          options: ['Stack', 'Queue', 'Heap', 'Tree'],
+          correctIndex: 1,
+          explanation: 'A queue removes items in first-in, first-out order.',
+        ),
+      ];
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: QuizPdfScreen(
+            documentId: 'doc_quiz_ux',
+            filePath: '/tmp/ds.pdf',
+            fileName: 'DS.pdf',
+            generateQuiz: mockGenerator,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final switcher = tester.widget<AnimatedSwitcher>(
+      find.byType(AnimatedSwitcher).first,
+    );
+    expect(switcher.duration, Duration.zero);
+
+    await tester.tap(find.text('Hard'));
+    await tester.tap(find.text('10 Questions'));
+    await tester.pump();
+
+    await tester.tap(find.text('Generate Quiz'));
+    await tester.pumpAndSettle();
+
+    expect(capturedDifficulty, 'hard');
+    expect(capturedCount, 10);
+
+    final setupBtnFinder = find.widgetWithIcon(IconButton, Icons.tune_rounded);
+    final setupSize = tester.getSize(setupBtnFinder);
+    expect(setupSize.width, greaterThanOrEqualTo(48));
+    expect(setupSize.height, greaterThanOrEqualTo(48));
+
+    final optionCardFinder = find.ancestor(
+      of: find.text('Stack'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.getSize(optionCardFinder).height, greaterThanOrEqualTo(52));
+
+    await tester.tap(find.text('Stack'));
+    await tester.pump();
+    await tester.tap(find.text('Check Answer'));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.cancel_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+
+    await tester.tap(setupBtnFinder);
+    await tester.pumpAndSettle();
+    expect(find.text('Resume Current Quiz'), findsOneWidget);
+
+    await tester.tap(find.text('Resume Current Quiz'));
+    await tester.pumpAndSettle();
+    expect(find.text('Which data structure is FIFO?'), findsOneWidget);
   });
 }
