@@ -40,6 +40,8 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
   int _selectedCount = 10;
   int _currentIndex = 0;
   bool _showBack = false;
+  bool _showSetup = false;
+  bool _cardFocused = false;
 
   @override
   void initState() {
@@ -98,6 +100,7 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
         _cards = cards;
         _currentIndex = 0;
         _showBack = false;
+        _showSetup = false;
         _isGenerating = false;
       });
     } catch (error) {
@@ -161,11 +164,13 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: AppTheme.surface,
-        foregroundColor: Colors.white,
+        foregroundColor: AppTheme.textMain,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -179,20 +184,34 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 12,
-                color: Color(0xFF94A3B8),
+                color: AppTheme.textMuted,
               ),
             ),
           ],
         ),
-        actions: _cards.isNotEmpty && !_isGenerating
+        actions: _cards.isNotEmpty && !_isGenerating && !_showSetup
             ? [
                 IconButton(
                   tooltip: 'Shuffle Cards',
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
                   onPressed: _shuffleCards,
                   icon: const Icon(Icons.shuffle_rounded),
                 ),
                 IconButton(
+                  tooltip: 'Deck Setup',
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  onPressed: () => setState(() => _showSetup = true),
+                  icon: const Icon(
+                    Icons.tune_rounded,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+                IconButton(
                   tooltip: 'Regenerate Flashcards',
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
                   onPressed: _generateCards,
                   icon: const Icon(
                     Icons.refresh_rounded,
@@ -202,19 +221,28 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
               ]
             : null,
       ),
-      body: SafeArea(child: _buildBody()),
+      body: SafeArea(
+        child: AnimatedSwitcher(
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          child: _buildBody(reduceMotion),
+        ),
+      ),
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody(bool reduceMotion) {
     if (_isLoadingSaved) {
       return const Center(
+        key: ValueKey('loading_deck'),
         child: CircularProgressIndicator(color: AppTheme.primary),
       );
     }
 
     if (_isGenerating && _cards.isEmpty) {
       return const Center(
+        key: ValueKey('generating_deck'),
         child: Padding(
           padding: EdgeInsets.all(32),
           child: Column(
@@ -226,7 +254,7 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                 'Creating active-recall flashcards from your PDF...',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Color(0xFFF8FAFC),
+                  color: AppTheme.textMain,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
@@ -239,6 +267,7 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
 
     if (_errorMessage != null && _cards.isEmpty) {
       return Center(
+        key: const ValueKey('error_deck'),
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(
@@ -253,7 +282,7 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
               const Text(
                 'Could Not Generate Flashcards',
                 style: TextStyle(
-                  color: Color(0xFFF8FAFC),
+                  color: AppTheme.textMain,
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
@@ -262,7 +291,7 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
               Text(
                 _errorMessage!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+                style: const TextStyle(color: AppTheme.textMuted, fontSize: 13),
               ),
               const SizedBox(height: 24),
               ElevatedButton.icon(
@@ -272,6 +301,7 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primary,
                   foregroundColor: Colors.white,
+                  minimumSize: const Size(140, 48),
                 ),
               ),
             ],
@@ -280,15 +310,16 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
       );
     }
 
-    if (_cards.isEmpty) {
+    if (_cards.isEmpty || _showSetup) {
       return _buildSetupView();
     }
 
-    return _buildDeckView();
+    return _buildDeckView(reduceMotion);
   }
 
   Widget _buildSetupView() {
     return SingleChildScrollView(
+      key: const ValueKey('setup_deck'),
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -315,7 +346,7 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                 const Text(
                   'Active Recall Flashcards',
                   style: TextStyle(
-                    color: Color(0xFFF8FAFC),
+                    color: AppTheme.textMain,
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
                   ),
@@ -324,7 +355,11 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                 const Text(
                   'Generate front/back revision cards from this PDF and track what you have mastered.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+                  style: TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 13,
+                    height: 1.45,
+                  ),
                 ),
               ],
             ),
@@ -333,7 +368,7 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
           const Text(
             'Deck Size',
             style: TextStyle(
-              color: Color(0xFFF8FAFC),
+              color: AppTheme.textMain,
               fontSize: 15,
               fontWeight: FontWeight.bold,
             ),
@@ -341,6 +376,7 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
           const SizedBox(height: 10),
           Wrap(
             spacing: 10,
+            runSpacing: 8,
             children: [5, 10, 15].map((count) {
               final selected = _selectedCount == count;
               return ChoiceChip(
@@ -348,8 +384,12 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                 selected: selected,
                 selectedColor: AppTheme.primary,
                 backgroundColor: AppTheme.surface,
+                side: BorderSide(
+                  color: selected ? AppTheme.primary : AppTheme.borderSubtle,
+                ),
                 labelStyle: TextStyle(
-                  color: selected ? Colors.white : const Color(0xFF94A3B8),
+                  color: selected ? Colors.white : AppTheme.textMuted,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
                 ),
                 onSelected: (_) {
                   setState(() => _selectedCount = count);
@@ -367,24 +407,44 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primary,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16),
+                minimumSize: const Size(double.infinity, 50),
+                padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
               ),
             ),
           ),
+          if (_cards.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => setState(() => _showSetup = false),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.textMain,
+                  minimumSize: const Size(double.infinity, 48),
+                  side: const BorderSide(color: AppTheme.borderSubtle),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: const Text('Resume Current Deck'),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildDeckView() {
+  Widget _buildDeckView(bool reduceMotion) {
     final card = _cards[_currentIndex];
     final masteredCount = _cards.where((c) => c.isMastered).length;
     final progress = (_currentIndex + 1) / _cards.length;
 
     return Column(
+      key: const ValueKey('active_deck'),
       children: [
         if (_isGenerating)
           const LinearProgressIndicator(
@@ -417,72 +477,108 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                LinearProgressIndicator(
-                  value: progress,
-                  backgroundColor: AppTheme.surface,
-                  color: AppTheme.primary,
-                  minHeight: 6,
-                  borderRadius: BorderRadius.circular(4),
+                Semantics(
+                  label: 'Deck progress',
+                  value:
+                      'Card ${_currentIndex + 1} of ${_cards.length}, $masteredCount mastered',
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    backgroundColor: AppTheme.surface,
+                    color: AppTheme.primary,
+                    minHeight: 6,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
                 const SizedBox(height: 24),
                 Expanded(
                   child: GestureDetector(
-                    onTap: () => setState(() => _showBack = !_showBack),
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      child: Container(
-                        key: ValueKey('${card.id}_$_showBack'),
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          color: AppTheme.surface,
+                    behavior: HitTestBehavior.translucent,
+                    onHorizontalDragEnd: (details) {
+                      final velocity = details.primaryVelocity ?? 0;
+                      if (velocity < -250 && _currentIndex + 1 < _cards.length) {
+                        _goToCard(_currentIndex + 1);
+                      } else if (velocity > 250 && _currentIndex > 0) {
+                        _goToCard(_currentIndex - 1);
+                      }
+                    },
+                    child: Semantics(
+                      button: true,
+                      label: _showBack
+                          ? 'Flashcard answer: ${card.back}'
+                          : 'Flashcard prompt: ${card.front}',
+                      hint: 'Activate to flip flashcard',
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () => setState(() => _showBack = !_showBack),
+                          onFocusChange: (focused) =>
+                              setState(() => _cardFocused = focused),
                           borderRadius: BorderRadius.circular(22),
-                          border: Border.all(
-                            color: (_showBack
-                                    ? AppTheme.secondary
-                                    : AppTheme.primary)
-                                .withValues(alpha: 0.45),
-                            width: 1.5,
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              _showBack ? 'ANSWER' : 'QUESTION / TERM',
-                              style: TextStyle(
+                          child: AnimatedSwitcher(
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 220),
+                            child: Container(
+                              key: ValueKey('${card.id}_$_showBack'),
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(24),
+                              decoration: BoxDecoration(
                                 color: _showBack
-                                    ? AppTheme.secondary
-                                    : AppTheme.primary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 1.2,
-                              ),
-                            ),
-                            const SizedBox(height: 20),
-                            Flexible(
-                              child: SingleChildScrollView(
-                                child: Text(
-                                  _showBack ? card.back : card.front,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Color(0xFFF8FAFC),
-                                    fontSize: 19,
-                                    fontWeight: FontWeight.w600,
-                                    height: 1.45,
-                                  ),
+                                    ? AppTheme.surfaceElevated
+                                    : AppTheme.surface,
+                                borderRadius: BorderRadius.circular(22),
+                                border: Border.all(
+                                  color: _cardFocused
+                                      ? AppTheme.secondary
+                                      : (_showBack
+                                              ? AppTheme.secondary
+                                              : AppTheme.primary)
+                                          .withValues(alpha: 0.45),
+                                  width: _cardFocused ? 2.0 : 1.5,
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 20),
-                            const Text(
-                              'Tap card to flip',
-                              style: TextStyle(
-                                color: Color(0xFF64748B),
-                                fontSize: 12,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    _showBack ? 'ANSWER' : 'QUESTION / TERM',
+                                    style: TextStyle(
+                                      color: _showBack
+                                          ? AppTheme.secondary
+                                          : AppTheme.primary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 1.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 20),
+                                  Flexible(
+                                    child: SingleChildScrollView(
+                                      child: Text(
+                                        _showBack ? card.back : card.front,
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          color: AppTheme.textMain,
+                                          fontSize: 19,
+                                          fontWeight: FontWeight.w600,
+                                          height: 1.45,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 20),
+                                  const Text(
+                                    'Tap card to flip · Swipe or use buttons below',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: AppTheme.textSubtle,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -499,7 +595,7 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                           : Icons.check_circle_outline_rounded,
                       color: card.isMastered
                           ? const Color(0xFF22C55E)
-                          : const Color(0xFF94A3B8),
+                          : AppTheme.textMuted,
                     ),
                     label: Text(
                       card.isMastered ? 'Mastered' : 'Mark as Mastered',
@@ -507,15 +603,16 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: card.isMastered
                           ? const Color(0xFF22C55E)
-                          : Colors.white,
+                          : AppTheme.textMain,
+                      minimumSize: const Size(double.infinity, 48),
                       side: BorderSide(
                         color: card.isMastered
                             ? const Color(0xFF22C55E)
                             : const Color(0xFF334155),
                       ),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                   ),
@@ -531,8 +628,14 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                         icon: const Icon(Icons.arrow_back_rounded),
                         label: const Text('Previous'),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          foregroundColor: AppTheme.textMain,
+                          disabledForegroundColor: AppTheme.textSubtle,
+                          minimumSize: const Size(0, 48),
+                          side: const BorderSide(color: AppTheme.borderSubtle),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                         ),
                       ),
                     ),
@@ -546,8 +649,15 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                         label: const Text('Next'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppTheme.primary,
+                          disabledBackgroundColor:
+                              AppTheme.primary.withValues(alpha: 0.25),
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          disabledForegroundColor: AppTheme.textMuted,
+                          minimumSize: const Size(0, 48),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                         ),
                       ),
                     ),

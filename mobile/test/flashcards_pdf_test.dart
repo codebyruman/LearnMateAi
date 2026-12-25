@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/core/app_theme.dart';
 import 'package:mobile/models/flashcard.dart';
 import 'package:mobile/screens/flashcards_pdf/flashcards_pdf_screen.dart';
 import 'package:mobile/services/document_storage_service.dart';
@@ -76,6 +78,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.darkTheme,
         home: FlashcardsPdfScreen(
           documentId: 'doc_fc_ui',
           filePath: '/tmp/os.pdf',
@@ -114,6 +117,7 @@ void main() {
     // Reopen screen and verify mastery persisted
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.darkTheme,
         home: FlashcardsPdfScreen(
           documentId: 'doc_fc_ui',
           filePath: '/tmp/os.pdf',
@@ -124,5 +128,95 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Mastered 1 / 2'), findsOneWidget);
+  });
+
+  testWidgets(
+      'FlashcardsPdfScreen supports keyboard flip, swipe/stepper alternatives, setup return, and reduced motion',
+      (WidgetTester tester) async {
+    int? capturedCount;
+
+    Future<List<Flashcard>> mockGenerator({
+      required String documentId,
+      required String filePath,
+      int count = 10,
+    }) async {
+      capturedCount = count;
+      final now = DateTime.utc(2026, 12, 25);
+      return [
+        Flashcard(
+          id: 'fc1',
+          documentId: documentId,
+          front: 'What is Deadlock?',
+          back: 'Circular waiting where no process can proceed.',
+          createdAt: now,
+        ),
+        Flashcard(
+          id: 'fc2',
+          documentId: documentId,
+          front: 'What is Thrashing?',
+          back: 'Excessive paging overhead reducing CPU throughput.',
+          createdAt: now,
+        ),
+      ];
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: FlashcardsPdfScreen(
+            documentId: 'doc_fc_ux',
+            filePath: '/tmp/os2.pdf',
+            fileName: 'Deadlock.pdf',
+            generateFlashcards: mockGenerator,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final topSwitcher = tester.widget<AnimatedSwitcher>(
+      find.byType(AnimatedSwitcher).first,
+    );
+    expect(topSwitcher.duration, Duration.zero);
+
+    await tester.tap(find.text('15 Cards'));
+    await tester.pump();
+    await tester.tap(find.text('Generate Flashcards'));
+    await tester.pumpAndSettle();
+
+    expect(capturedCount, 15);
+
+    final deckSetupBtn = find.widgetWithIcon(IconButton, Icons.tune_rounded);
+    final setupSize = tester.getSize(deckSetupBtn);
+    expect(setupSize.width, greaterThanOrEqualTo(48));
+    expect(setupSize.height, greaterThanOrEqualTo(48));
+
+    final cardSwitcher = tester.widget<AnimatedSwitcher>(
+      find.byType(AnimatedSwitcher).last,
+    );
+    expect(cardSwitcher.duration, Duration.zero);
+
+    // Focus the flashcard InkWell (using descendant context inside InkWell) and activate via keyboard Enter
+    final focusNode = Focus.of(tester.element(find.text('What is Deadlock?')));
+    focusNode.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Circular waiting where no process can proceed.'),
+      findsOneWidget,
+    );
+
+    // Open Deck Setup and safely resume current deck
+    await tester.tap(deckSetupBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Resume Current Deck'), findsOneWidget);
+
+    await tester.tap(find.text('Resume Current Deck'));
+    await tester.pumpAndSettle();
+    expect(find.text('Card 1 of 2'), findsOneWidget);
   });
 }

@@ -1,5 +1,5 @@
 ---
-updated: 2026-12-25T16:28:00+05:30
+updated: 2026-12-25T16:33:00+05:30
 ---
 
 # Project State
@@ -13,9 +13,9 @@ updated: 2026-12-25T16:28:00+05:30
 
 ## Last Action
 
-- Completed UI/UX Redesign Increment 6 (AI Quiz) using Open UI (`1810394584`, `1844401057`):
-  - Redesigned `QuizPdfScreen` with `AppTheme` tokens, sticky bottom primary action bar, `_QuizOptionCard` (`A–D` badges, `>=52dp` touch height, keyboard focus border, `Semantics`, instant check/error icons), AppBar `Quiz Setup` (`Resume Current Quiz`), and reduced-motion `AnimatedSwitcher`
-  - Verified `flutter analyze` (0 issues) and `flutter test --timeout 20s` (33/33 passed)
+- Completed UI/UX Redesign Increment 7 (AI Flashcards) using Open UI (`1067419187`, `1984411091`):
+  - Redesigned `FlashcardsPdfScreen` with `AppTheme` tokens, keyboard-focusable/activatable `InkWell` card flip + horizontal swipe alongside `>=48dp` Previous/Next/Mastered controls, AppBar `Deck Setup` (`Resume Current Deck`), semantic deck progress, and reduced-motion `AnimatedSwitcher`
+  - Verified `flutter analyze` (0 issues) and `flutter test --timeout 20s` (34/34 passed)
 
 ## Next Steps
 
