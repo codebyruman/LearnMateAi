@@ -121,6 +121,51 @@ Generates front/back flashcards for quick revision.
 
 ---
 
+## 5.1 AI Study Companion (Working)
+
+### `POST /study-companion`
+Extracts PDF text via PyMuPDF (handling multi-chapter PDFs through sequential page-chunk map-reduce) and returns both a 9-part structured student summary and 3–5 topic-grounded YouTube educational search queries via Gemini (`gemini-3.1-flash-lite`). Preserves existing `POST /summarize-pdf`.
+
+**Multipart Request:**
+- `file`: PDF file (required)
+
+**Implemented Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "document": { "name": "Machine Learning.pdf" },
+  "summary": {
+    "title": "Introduction to Machine Learning",
+    "overview": "Student-friendly overview...",
+    "introduction": "Why the topic matters...",
+    "important_concepts": [
+      { "title": "Supervised Learning", "explanation": "..." }
+    ],
+    "key_points": ["..."],
+    "definitions": [{ "term": "Label", "definition": "..." }],
+    "examples": ["..."],
+    "formulas_or_terms": ["..."],
+    "revision_notes": ["..."],
+    "markdown": "## Document Overview\n..."
+  },
+  "topics": [
+    {
+      "name": "Supervised Learning",
+      "description": "Learn how models train using labelled data.",
+      "search_query": "supervised learning explained with examples",
+      "level": "Intermediate"
+    }
+  ],
+  "metadata": {
+    "model": "gemini-3.1-flash-lite",
+    "chunks_processed": 1,
+    "total_chunks": 1
+  }
+}
+```
+
+---
+
 ## 6. Data Retrieval Endpoints (Planned)
 
 - `GET /api/v1/documents` — List user's uploaded PDFs.

@@ -1,0 +1,279 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/core/app_theme.dart';
+import 'package:mobile/models/study_note.dart';
+import 'package:mobile/screens/ai_study_companion/ai_study_companion_screen.dart';
+import 'package:mobile/services/ai_summary_service.dart';
+import 'package:mobile/services/document_storage_service.dart';
+import 'package:mobile/services/study_notes_storage_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  test('StudyNote stays backwards compatible with legacy notes and serializes topics cleanly', () {
+    final legacyJson = {
+      'id': 'note_old',
+      'documentId': 'doc_old',
+      'title': 'Legacy_OS.pdf',
+      'contentMarkdown': '## Chapter Overview\nOld markdown notes.',
+      'createdAt': '2026-12-22T10:00:00.000Z',
+      'updatedAt': '2026-12-22T10:00:00.000Z',
+    };
+
+    final legacyNote = StudyNote.fromJson(legacyJson);
+    expect(legacyNote.hasCompanionData, isFalse);
+    expect(legacyNote.topics, isEmpty);
+    expect(legacyNote.contentMarkdown, contains('Old markdown notes'));
+
+    const topic = StudyTopic(
+      name: 'Supervised Learning',
+      description: 'Learn with labelled training examples.',
+      searchQuery: 'supervised learning explained with examples',
+      level: 'Beginner',
+    );
+    expect(
+      topic.youtubeSearchUri.toString(),
+      'https://www.youtube.com/results?search_query=supervised+learning+explained+with+examples',
+    );
+
+    final companionNote = StudyNote(
+      id: 'note_new',
+      documentId: 'doc_new',
+      title: 'ML Notes',
+      contentMarkdown: '## Document Overview\nSummary text',
+      structuredSummary: const StudyCompanionSummary(
+        title: 'ML Notes',
+        overview: 'Summary text',
+        introduction: 'Intro text',
+        importantConcepts: [
+          StudyConcept(title: 'Classification', explanation: 'Predicts discrete labels.'),
+        ],
+        keyPoints: ['Training requires labelled samples.'],
+        definitions: [
+          StudyDefinition(
+            term: 'Label',
+            definition: 'Target output associated with an example.',
+          ),
+        ],
+        examples: ['Spam email classification'],
+        formulasOrTerms: ['Loss = -sum(y log p)'],
+        revisionNotes: ['Check train/test split carefully.'],
+      ),
+      topics: const [topic],
+      createdAt: DateTime.utc(2026, 12, 28),
+      updatedAt: DateTime.utc(2026, 12, 28),
+    );
+
+    final roundTrip = StudyNote.fromJson(companionNote.toJson());
+    expect(roundTrip.hasCompanionData, isTrue);
+    expect(roundTrip.structuredSummary?.importantConcepts.first.title, 'Classification');
+    expect(roundTrip.topics.first.searchQuery, topic.searchQuery);
+  });
+
+  testWidgets('AiStudyCompanionScreen generates, displays structured summary & topics, launches YouTube search, and persists across reopen', (
+    WidgetTester tester,
+  ) async {
+    final launchedUris = <Uri>[];
+    final completer = Completer<StudyCompanionResponseData>();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: AiStudyCompanionScreen(
+          documentId: 'doc_ml_1',
+          filePath: '/tmp/ml.pdf',
+          fileName: 'Machine_Learning.pdf',
+          generateCompanion: ({required String filePath}) => completer.future,
+          uriLauncher: (uri) async {
+            launchedUris.add(uri);
+            return true;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Generate Study Companion'), findsOneWidget);
+
+    await tester.tap(find.text('Generate Study Companion'));
+    await tester.pump();
+    expect(find.text('AI is analyzing your PDF content...'), findsOneWidget);
+
+    completer.complete(
+      const StudyCompanionResponseData(
+        documentName: 'Machine_Learning.pdf',
+        summary: StudyCompanionSummary(
+          title: 'Introduction to Machine Learning',
+          overview: 'Explains how algorithms learn patterns from data.',
+          introduction: 'Core foundations of predictive modeling.',
+          importantConcepts: [
+            StudyConcept(
+              title: 'Supervised Learning',
+              explanation: 'Models learn a mapping from inputs to known labels.',
+            ),
+          ],
+          keyPoints: ['Always separate training and test sets.'],
+          definitions: [
+            StudyDefinition(
+              term: 'Overfitting',
+              definition: 'Model memorizes noise instead of generalizing.',
+            ),
+          ],
+          examples: ['House price prediction'],
+          formulasOrTerms: ['y = mx + b'],
+          revisionNotes: ['Review bias-variance tradeoff before exams.'],
+          markdown: '## Document Overview\nExplains how algorithms learn patterns from data.',
+        ),
+        topics: [
+          StudyTopic(
+            name: 'Supervised Learning',
+            description: 'Understand regression and classification models.',
+            searchQuery: 'supervised learning explained for beginners',
+            level: 'Beginner',
+          ),
+          StudyTopic(
+            name: 'Bias Variance Tradeoff',
+            description: 'Balance underfitting and overfitting.',
+            searchQuery: 'bias variance tradeoff machine learning',
+            level: 'Intermediate',
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Understand'), findsOneWidget);
+    expect(find.text('Document Overview'), findsOneWidget);
+    expect(find.text('Explains how algorithms learn patterns from data.'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Watch & Learn'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Watch & Learn'), findsOneWidget);
+    expect(find.text('Beginner'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Watch Video on YouTube').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Watch Video on YouTube').first);
+    await tester.pumpAndSettle();
+
+    expect(launchedUris.length, 1);
+    expect(
+      launchedUris.first.toString(),
+      'https://www.youtube.com/results?search_query=supervised+learning+explained+for+beginners',
+    );
+
+    // Reopen fresh screen instance and verify persisted summary & topics load without regenerating
+    var calledAgain = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: AiStudyCompanionScreen(
+          key: const ValueKey('reopened_companion'),
+          documentId: 'doc_ml_1',
+          filePath: '/tmp/ml.pdf',
+          fileName: 'Machine_Learning.pdf',
+          generateCompanion: ({required String filePath}) async {
+            calledAgain = true;
+            throw Exception('Should not regenerate when already persisted');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(calledAgain, isFalse);
+    expect(find.text('Introduction to Machine Learning'), findsOneWidget);
+  });
+
+  testWidgets('AiStudyCompanionScreen handles errors, retry, launch failure fallback, and document deletion', (
+    WidgetTester tester,
+  ) async {
+    var shouldFail = true;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: AiStudyCompanionScreen(
+          documentId: 'doc_retry_1',
+          filePath: '/tmp/net.pdf',
+          fileName: 'Networks.pdf',
+          generateCompanion: ({required String filePath}) async {
+            if (shouldFail) {
+              shouldFail = false;
+              throw Exception('Backend unavailable');
+            }
+            return const StudyCompanionResponseData(
+              documentName: 'Networks.pdf',
+              summary: StudyCompanionSummary(
+                title: 'TCP/IP Basics',
+                overview: 'Explains packet routing and reliable delivery.',
+                introduction: 'Intro to networking.',
+              ),
+              topics: [
+                StudyTopic(
+                  name: 'TCP Three-Way Handshake',
+                  description: 'SYN, SYN-ACK, ACK sequence.',
+                  searchQuery: 'tcp three way handshake explained',
+                  level: 'Beginner',
+                ),
+              ],
+            );
+          },
+          uriLauncher: (_) async => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Generate Study Companion'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could Not Generate Study Companion'), findsOneWidget);
+    expect(find.text('Backend unavailable'), findsOneWidget);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('TCP/IP Basics'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Watch Video on YouTube'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Watch Video on YouTube'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Watch Video on YouTube'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('No YouTube app or browser available'),
+      findsOneWidget,
+    );
+
+    // Deleting the document cleans up companion note while keeping bookmarks on other docs
+    await DocumentStorageService.toggleBookmark(
+      documentId: 'doc_other',
+      pageNumber: 3,
+    );
+    await DocumentStorageService.deleteDocument('doc_retry_1');
+
+    expect(
+      await StudyNotesStorageService.getNoteForDocument('doc_retry_1'),
+      isNull,
+    );
+    expect(await DocumentStorageService.getBookmarks('doc_other'), [3]);
+  });
+}

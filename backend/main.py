@@ -1,15 +1,20 @@
 
+import asyncio
 import json
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 from pdf_service import extract_pdf_text
 from ai_service import (
+    LearningTopicItem,
+    StudyCompanionSummary,
     answer_pdf_question,
     generate_pdf_flashcards,
     generate_pdf_quiz,
     generate_pdf_summary,
+    generate_study_companion,
 )
 
 
@@ -74,6 +79,71 @@ async def summarize_pdf(file: UploadFile = File(...)):
             "filename": file.filename,
             "summary": summary
         }
+
+    except HTTPException:
+        raise
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error)
+        )
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=str(error)
+        )
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"An unexpected error occurred: {error}"
+        )
+
+    finally:
+        await file.close()
+
+
+class DocumentMeta(BaseModel):
+    name: str
+
+
+class CompanionMetadata(BaseModel):
+    model: str
+    chunks_processed: int
+    total_chunks: int
+
+
+class StudyCompanionResponse(BaseModel):
+    success: bool = True
+    document: DocumentMeta
+    summary: StudyCompanionSummary
+    topics: list[LearningTopicItem] = Field(default_factory=list)
+    metadata: CompanionMetadata
+
+
+@app.post("/study-companion", response_model=StudyCompanionResponse)
+async def study_companion(file: UploadFile = File(...)):
+    try:
+        extracted_text = await _read_uploaded_pdf_text(file)
+        companion = await asyncio.to_thread(
+            generate_study_companion,
+            extracted_text,
+            file.filename,
+        )
+
+        return StudyCompanionResponse(
+            success=True,
+            document=DocumentMeta(name=file.filename or "Document.pdf"),
+            summary=companion.summary,
+            topics=companion.topics,
+            metadata=CompanionMetadata(
+                model="gemini-3.1-flash-lite",
+                chunks_processed=companion.chunks_processed,
+                total_chunks=companion.total_chunks,
+            ),
+        )
 
     except HTTPException:
         raise

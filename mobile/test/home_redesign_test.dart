@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/app_theme.dart';
+import 'package:mobile/screens/ai_study_companion/ai_study_companion_screen.dart';
 import 'package:mobile/screens/home/home_screen.dart';
-import 'package:mobile/screens/study_notes/study_notes_screen.dart';
 import 'package:mobile/widgets/action_card.dart';
 import 'package:mobile/widgets/main_navigation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -69,7 +69,7 @@ void main() {
       await tester.tap(find.text('Operating_Systems_Unit_4.pdf'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(StudyNotesScreen), findsOneWidget);
+      expect(find.byType(AiStudyCompanionScreen), findsOneWidget);
     } finally {
       tempDir.deleteSync(recursive: true);
     }

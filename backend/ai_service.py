@@ -1,10 +1,13 @@
 
 import json
 import os
+import re
+from typing import Literal
 
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+from pydantic import BaseModel, Field, ValidationError
 
 
 # Load environment variables from backend/.env
@@ -300,3 +303,329 @@ PDF CONTENT:
         raise RuntimeError("No valid flashcards could be parsed from AI output.")
 
     return validated
+
+
+GEMINI_MODEL_NAME = "gemini-3.1-flash-lite"
+MAX_COMPANION_CHUNKS = 8
+
+
+class StudyConceptItem(BaseModel):
+    title: str
+    explanation: str
+
+
+class StudyDefinitionItem(BaseModel):
+    term: str
+    definition: str
+
+
+class LearningTopicItem(BaseModel):
+    name: str
+    description: str
+    search_query: str
+    level: Literal["Beginner", "Intermediate", "Advanced"] = "Intermediate"
+
+
+class StudyCompanionSummary(BaseModel):
+    title: str
+    overview: str
+    introduction: str
+    important_concepts: list[StudyConceptItem] = Field(default_factory=list)
+    key_points: list[str] = Field(default_factory=list)
+    definitions: list[StudyDefinitionItem] = Field(default_factory=list)
+    examples: list[str] = Field(default_factory=list)
+    formulas_or_terms: list[str] = Field(default_factory=list)
+    revision_notes: list[str] = Field(default_factory=list)
+    markdown: str = ""
+
+
+class StudyCompanionOutput(BaseModel):
+    summary: StudyCompanionSummary
+    topics: list[LearningTopicItem] = Field(default_factory=list)
+    chunks_processed: int = 1
+    total_chunks: int = 1
+
+
+def split_into_page_chunks(
+    pdf_text: str,
+    max_chars: int = MAX_PDF_CONTEXT_CHARS,
+) -> list[str]:
+    """
+    Split extracted PDF text along page boundaries into sequential chunks
+    each <= [max_chars] so multi-chapter documents retain full coverage.
+    """
+    cleaned = pdf_text.strip()
+    if not cleaned:
+        raise ValueError("PDF text cannot be empty.")
+
+    if len(cleaned) <= max_chars:
+        return [cleaned]
+
+    pages = [
+        segment.strip()
+        for segment in re.split(r"(?=\n*--- Page \d+ ---)", cleaned)
+        if segment.strip()
+    ]
+    if not pages:
+        pages = [cleaned]
+
+    chunks: list[str] = []
+    current_parts: list[str] = []
+    current_len = 0
+
+    for page in pages:
+        if len(page) > max_chars:
+            if current_parts:
+                chunks.append("\n\n".join(current_parts))
+                current_parts = []
+                current_len = 0
+            for start in range(0, len(page), max_chars):
+                chunks.append(page[start : start + max_chars])
+            continue
+
+        separator_len = 2 if current_parts else 0
+        if current_len + separator_len + len(page) > max_chars and current_parts:
+            chunks.append("\n\n".join(current_parts))
+            current_parts = [page]
+            current_len = len(page)
+        else:
+            current_parts.append(page)
+            current_len += separator_len + len(page)
+
+    if current_parts:
+        chunks.append("\n\n".join(current_parts))
+
+    return chunks
+
+
+def _normalize_topic_level(raw_level: object) -> Literal["Beginner", "Intermediate", "Advanced"]:
+    normalized = str(raw_level or "").strip().lower()
+    if normalized == "beginner":
+        return "Beginner"
+    if normalized == "advanced":
+        return "Advanced"
+    return "Intermediate"
+
+
+def _render_companion_markdown(summary: StudyCompanionSummary) -> str:
+    """Build clean Markdown representation for persistence, search, copy, and share."""
+    blocks: list[str] = []
+
+    if summary.overview:
+        blocks.append(f"## Document Overview\n{summary.overview}")
+    if summary.introduction:
+        blocks.append(f"## Introduction\n{summary.introduction}")
+    if summary.important_concepts:
+        concept_lines = "\n".join(
+            f"- **{c.title}:** {c.explanation}"
+            for c in summary.important_concepts
+        )
+        blocks.append(f"## Important Concepts\n{concept_lines}")
+    if summary.key_points:
+        points = "\n".join(f"- {point}" for point in summary.key_points)
+        blocks.append(f"## Key Points\n{points}")
+    if summary.definitions:
+        defs = "\n".join(
+            f"- **{d.term}:** {d.definition}" for d in summary.definitions
+        )
+        blocks.append(f"## Important Definitions\n{defs}")
+    if summary.examples:
+        ex_lines = "\n".join(f"- {example}" for example in summary.examples)
+        blocks.append(f"## Relevant Examples\n{ex_lines}")
+    if summary.formulas_or_terms:
+        ft_lines = "\n".join(f"- {item}" for item in summary.formulas_or_terms)
+        blocks.append(f"## Formulas & Technical Terms\n{ft_lines}")
+    if summary.revision_notes:
+        rev_lines = "\n".join(f"- {note}" for note in summary.revision_notes)
+        blocks.append(f"## Final Revision Points\n{rev_lines}")
+
+    return "\n\n".join(blocks).strip()
+
+
+def _summarize_chunk_digest(chunk_text: str, index: int, total: int) -> str:
+    """Extract a structured digest from one sequential section of a long PDF."""
+    prompt = f"""
+You are LearnMate AI. This is section {index} of {total} from a longer study PDF.
+
+Extract key study facts ONLY from this section in compact bullet points covering:
+- Main section heading / topic
+- Key concepts and student-friendly explanations
+- Important definitions, formulas, or technical terms
+- Concrete examples present in this section
+
+Do not invent facts absent from this text.
+
+SECTION CONTENT:
+{chunk_text}
+"""
+    return _call_gemini(
+        prompt,
+        f"Gemini chunk summarization failed on section {index}/{total}",
+    ).strip()
+
+
+def _clean_str_list(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return [str(item).strip() for item in raw if str(item).strip()]
+
+
+def generate_study_companion(
+    pdf_text: str,
+    document_name: str | None = None,
+) -> StudyCompanionOutput:
+    """
+    Generate a structured student-friendly PDF summary plus 3-5 topic-grounded
+    YouTube search queries using Gemini structured JSON output.
+    Handles long multi-chapter PDFs via sequential page-chunk map-reduce.
+    """
+    chunks = split_into_page_chunks(pdf_text, MAX_PDF_CONTEXT_CHARS)
+    total_chunks = len(chunks)
+    active_chunks = chunks[:MAX_COMPANION_CHUNKS]
+    chunks_processed = len(active_chunks)
+
+    if chunks_processed == 1:
+        source_material = active_chunks[0]
+        source_label = "PDF CONTENT"
+    else:
+        digests = [
+            f"### Document Part {idx} of {chunks_processed}\n"
+            + _summarize_chunk_digest(chunk, idx, chunks_processed)
+            for idx, chunk in enumerate(active_chunks, start=1)
+        ]
+        source_material = "\n\n".join(digests)
+        if total_chunks > chunks_processed:
+            source_material += (
+                f"\n\n[Note: Synthesized first {chunks_processed} of {total_chunks} document parts.]"
+            )
+        source_label = "COMBINED DOCUMENT SECTION DIGESTS"
+
+    doc_hint = f'Document filename (for title context only): "{document_name}"\n' if document_name else ""
+
+    prompt = f"""
+You are LearnMate AI, an expert academic study companion for students.
+
+Analyze the actual document content below and return ONE valid JSON object matching this exact schema:
+{{
+  "summary": {{
+    "title": "Concise study title grounded in the PDF",
+    "overview": "2-4 sentence student-friendly document overview",
+    "introduction": "Clear introduction explaining the core subject and why it matters",
+    "important_concepts": [
+      {{ "title": "Concept name", "explanation": "Clear student-friendly explanation grounded in the PDF" }}
+    ],
+    "key_points": ["Key takeaway 1", "Key takeaway 2"],
+    "definitions": [
+      {{ "term": "Technical term", "definition": "Accurate definition from the PDF" }}
+    ],
+    "examples": ["Relevant example supported by the PDF (omit or leave empty if none)"],
+    "formulas_or_terms": ["Formula or specialized term from the PDF (empty list if none)"],
+    "revision_notes": ["High-yield final revision point for exams"]
+  }},
+  "topics": [
+    {{
+      "name": "Specific learning topic from the PDF",
+      "description": "1-sentence explanation of what the student will learn",
+      "search_query": "descriptive educational youtube search query e.g. supervised learning explained with examples",
+      "level": "Beginner | Intermediate | Advanced"
+    }}
+  ]
+}}
+
+Strict rules:
+- Ground EVERY summary point and topic strictly in the content below; never invent facts.
+- Identify 3 to 5 genuinely important, distinct learning topics covered in the PDF (fewer only if a very short PDF truly has fewer distinct topics; never pad with unrelated filler).
+- Write clear, natural YouTube educational search queries suitable for finding concept lectures or tutorials (no URLs, video IDs, or channel guesses).
+- Use simple, accurate language suited for students.
+
+{doc_hint}
+{source_label}:
+{source_material}
+"""
+
+    raw = _call_gemini(
+        prompt,
+        "Gemini Study Companion generation failed",
+        response_mime_type="application/json",
+    )
+
+    try:
+        payload = _parse_json_payload(raw)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("AI returned invalid Study Companion JSON.") from error
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("summary"), dict):
+        raise RuntimeError("AI response did not include a structured summary object.")
+
+    raw_summary = payload["summary"]
+    raw_concepts = [
+        StudyConceptItem(
+            title=str(item.get("title", "")).strip(),
+            explanation=str(item.get("explanation", "")).strip(),
+        )
+        for item in (raw_summary.get("important_concepts") or [])
+        if isinstance(item, dict)
+        and str(item.get("title", "")).strip()
+        and str(item.get("explanation", "")).strip()
+    ]
+    raw_definitions = [
+        StudyDefinitionItem(
+            term=str(item.get("term", "")).strip(),
+            definition=str(item.get("definition", "")).strip(),
+        )
+        for item in (raw_summary.get("definitions") or [])
+        if isinstance(item, dict)
+        and str(item.get("term", "")).strip()
+        and str(item.get("definition", "")).strip()
+    ]
+
+    summary_title = str(raw_summary.get("title") or document_name or "Study Companion").strip()
+    summary_overview = str(raw_summary.get("overview") or "").strip()
+    summary_intro = str(raw_summary.get("introduction") or "").strip()
+    if not summary_overview and not raw_concepts and not raw_summary.get("key_points"):
+        raise RuntimeError("AI returned an empty Study Companion summary.")
+
+    summary = StudyCompanionSummary(
+        title=summary_title,
+        overview=summary_overview or summary_intro,
+        introduction=summary_intro,
+        important_concepts=raw_concepts,
+        key_points=_clean_str_list(raw_summary.get("key_points")),
+        definitions=raw_definitions,
+        examples=_clean_str_list(raw_summary.get("examples")),
+        formulas_or_terms=_clean_str_list(raw_summary.get("formulas_or_terms")),
+        revision_notes=_clean_str_list(raw_summary.get("revision_notes")),
+    )
+    summary.markdown = _render_companion_markdown(summary)
+
+    seen_topics: set[str] = set()
+    validated_topics: list[LearningTopicItem] = []
+    for item in (payload.get("topics") or []):
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "")).strip()
+        description = str(item.get("description", "")).strip()
+        search_query = str(item.get("search_query", "")).strip() or f"{name} explained tutorial"
+        key = name.lower()
+        if name and key not in seen_topics:
+            seen_topics.add(key)
+            validated_topics.append(
+                LearningTopicItem(
+                    name=name,
+                    description=description or f"Learn the fundamentals of {name}.",
+                    search_query=search_query,
+                    level=_normalize_topic_level(item.get("level")),
+                )
+            )
+        if len(validated_topics) >= 5:
+            break
+
+    try:
+        return StudyCompanionOutput(
+            summary=summary,
+            topics=validated_topics,
+            chunks_processed=chunks_processed,
+            total_chunks=total_chunks,
+        )
+    except ValidationError as error:
+        raise RuntimeError(f"AI Study Companion validation failed: {error}") from error

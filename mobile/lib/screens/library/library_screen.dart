@@ -4,11 +4,11 @@ import '../../core/app_theme.dart';
 import '../../services/document_storage_service.dart';
 import '../../services/pdf_service.dart';
 import '../../services/study_history_service.dart';
+import '../ai_study_companion/ai_study_companion_screen.dart';
 import '../chat_pdf/chat_pdf_screen.dart';
 import '../flashcards_pdf/flashcards_pdf_screen.dart';
 import '../pdf_preview/pdf_preview_screen.dart';
 import '../quiz_pdf/quiz_pdf_screen.dart';
-import '../study_notes/study_notes_screen.dart';
 
 typedef PdfPickerCallback = Future<List<PickedPdfFile>> Function();
 typedef SavePdfCallback = Future<SavedDocument> Function({
@@ -206,7 +206,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => StudyNotesScreen(
+        builder: (context) => AiStudyCompanionScreen(
           documentId: document.id,
           filePath: document.path,
           fileName: document.name,

@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/app_theme.dart';
+import 'package:mobile/screens/ai_study_companion/ai_study_companion_screen.dart';
 import 'package:mobile/screens/library/library_screen.dart';
-import 'package:mobile/screens/study_notes/study_notes_screen.dart';
 import 'package:mobile/services/document_storage_service.dart';
 import 'package:mobile/services/pdf_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -155,10 +155,10 @@ void main() {
 
       await tester.tap(find.text('AI Study Notes'));
       await tester.pumpAndSettle();
-      expect(find.byType(StudyNotesScreen), findsOneWidget);
+      expect(find.byType(AiStudyCompanionScreen), findsOneWidget);
 
       // Navigate back and verify hardware keyboard focus activates More actions button
-      Navigator.of(tester.element(find.byType(StudyNotesScreen))).pop();
+      Navigator.of(tester.element(find.byType(AiStudyCompanionScreen))).pop();
       await tester.pumpAndSettle();
 
       final moreButton = find.byTooltip('More actions for Algorithms.pdf');

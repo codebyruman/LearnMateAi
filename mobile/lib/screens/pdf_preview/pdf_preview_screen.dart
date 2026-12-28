@@ -8,10 +8,10 @@ import 'package:syncfusion_flutter_pdf/pdf.dart' as sf;
 
 import '../../core/app_theme.dart';
 import '../../services/document_storage_service.dart';
+import '../ai_study_companion/ai_study_companion_screen.dart';
 import '../chat_pdf/chat_pdf_screen.dart';
 import '../flashcards_pdf/flashcards_pdf_screen.dart';
 import '../quiz_pdf/quiz_pdf_screen.dart';
-import '../study_notes/study_notes_screen.dart';
 
 class PdfPreviewScreen extends StatefulWidget {
   final String filePath;
@@ -103,7 +103,7 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => StudyNotesScreen(
+        builder: (context) => AiStudyCompanionScreen(
           documentId: widget.documentId,
           filePath: widget.filePath,
           fileName: widget.fileName,

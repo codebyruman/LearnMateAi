@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../models/study_activity.dart';
+import '../../screens/ai_study_companion/ai_study_companion_screen.dart';
 import '../../screens/chat_pdf/chat_pdf_screen.dart';
 import '../../screens/flashcards_pdf/flashcards_pdf_screen.dart';
 import '../../screens/pdf_preview/pdf_preview_screen.dart';
 import '../../screens/quiz_pdf/quiz_pdf_screen.dart';
-import '../../screens/study_notes/study_notes_screen.dart';
 import '../../services/document_storage_service.dart';
 
 ({IconData icon, Color color}) activityVisuals(String activityType) {
@@ -48,7 +48,7 @@ Future<void> openToolForDocument(
   Widget destination;
   switch (activityType) {
     case 'summary':
-      destination = StudyNotesScreen(
+      destination = AiStudyCompanionScreen(
         documentId: document.id,
         filePath: document.path,
         fileName: document.name,
