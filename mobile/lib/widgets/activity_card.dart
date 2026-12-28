@@ -8,6 +8,9 @@ class ActivityCard extends StatefulWidget {
   final String time;
   final IconData icon;
   final Color color;
+  final Color? surfaceColor;
+  final Color? borderColor;
+  final String? actionLabel;
   final VoidCallback onTap;
 
   const ActivityCard({
@@ -17,6 +20,9 @@ class ActivityCard extends StatefulWidget {
     required this.time,
     required this.icon,
     required this.color,
+    this.surfaceColor,
+    this.borderColor,
+    this.actionLabel,
     required this.onTap,
   });
 
@@ -31,6 +37,8 @@ class _ActivityCardState extends State<ActivityCard> {
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final baseSurface = widget.surfaceColor ?? AppTheme.surfaceElevated;
+    final baseBorder = widget.borderColor ?? AppTheme.border;
 
     return Semantics(
       button: true,
@@ -42,8 +50,8 @@ class _ActivityCardState extends State<ActivityCard> {
             : const Duration(milliseconds: 120),
         curve: Curves.easeOut,
         child: Material(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(18),
+          color: baseSurface,
+          borderRadius: BorderRadius.circular(20),
           child: InkWell(
             onTap: widget.onTap,
             onHighlightChanged: (value) {
@@ -56,84 +64,99 @@ class _ActivityCardState extends State<ActivityCard> {
                 setState(() => _isFocused = value);
               }
             },
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(20),
             child: ExcludeSemantics(
               child: Container(
-                padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: _isFocused
-                      ? AppTheme.secondary
-                      : AppTheme.borderSubtle,
-                  width: _isFocused ? 2.0 : 1.0,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Color.alphaBlend(
-                        widget.color.withValues(alpha: 0.14),
-                        AppTheme.surfaceElevated,
-                      ),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: widget.color.withValues(alpha: 0.28),
-                        width: 1.0,
-                      ),
-                    ),
-                    child: Icon(
-                      widget.icon,
-                      color: widget.color,
-                      size: 24,
-                    ),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: _isFocused ? AppTheme.secondary : baseBorder,
+                    width: _isFocused ? 2.0 : 1.0,
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: widget.color.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: Icon(
+                        widget.icon,
+                        color: widget.color,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppTheme.textMain,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            widget.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            widget.time,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.textSubtle,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (widget.actionLabel != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceElevated,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: AppTheme.border),
+                        ),
+                        child: Text(
+                          widget.actionLabel!,
                           style: const TextStyle(
                             color: AppTheme.textMain,
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 5),
-                        Text(
-                          widget.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          widget.time,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppTheme.textSubtle,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 15,
-                    color: AppTheme.textSubtle,
-                  ),
-                ],
+                      ),
+                    ] else ...[
+                      const SizedBox(width: 6),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: AppTheme.textSubtle,
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            ),
             ),
           ),
         ),

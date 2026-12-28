@@ -149,19 +149,13 @@ class _StudyPlannerScreenState extends State<StudyPlannerScreen> {
                       label: Text(entry.$2),
                       selected: _filter == entry.$1,
                       selectedColor: AppTheme.primary,
-                      backgroundColor: AppTheme.surface,
-                      side: BorderSide(
-                        color: _filter == entry.$1
-                            ? AppTheme.primary
-                            : AppTheme.borderSubtle,
-                      ),
+                      backgroundColor: AppTheme.peachTrack,
+                      side: const BorderSide(color: Colors.transparent),
                       labelStyle: TextStyle(
                         color: _filter == entry.$1
                             ? Colors.white
-                            : AppTheme.textMuted,
-                        fontWeight: _filter == entry.$1
-                            ? FontWeight.w600
-                            : FontWeight.normal,
+                            : AppTheme.textMain,
+                        fontWeight: FontWeight.w600,
                       ),
                       onSelected: (_) => setState(() => _filter = entry.$1),
                     ),

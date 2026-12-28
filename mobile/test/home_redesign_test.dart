@@ -165,36 +165,26 @@ void main() {
     }
   });
 
-  testWidgets('AppTheme deep navy palette and elevated bottom navigation render cleanly', (
+  testWidgets('AppTheme Option B light palette and floating bottom dock render cleanly', (
     WidgetTester tester,
   ) async {
-    expect(AppTheme.background, const Color(0xFF101426));
-    expect(AppTheme.surface, const Color(0xFF191E32));
-    expect(AppTheme.surfaceElevated, const Color(0xFF222943));
-    expect(AppTheme.border, const Color(0xFF343B59));
-    expect(
-      AppTheme.darkTheme.navigationBarTheme.backgroundColor,
-      AppTheme.surfaceElevated,
-    );
+    expect(AppTheme.background, const Color(0xFFFFFFFF));
+    expect(AppTheme.surface, const Color(0xFFF8FAFC));
+    expect(AppTheme.primary, const Color(0xFFF97316));
+    expect(AppTheme.border, const Color(0xFFE2E8F0));
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.darkTheme,
+        theme: AppTheme.lightTheme,
         home: const MainNavigation(),
       ),
     );
     await tester.pumpAndSettle();
 
-    final navDecorated = tester.widget<DecoratedBox>(
-      find.ancestor(
-        of: find.byType(NavigationBar),
-        matching: find.byType(DecoratedBox),
-      ),
-    );
-    final boxDeco = navDecorated.decoration as BoxDecoration;
-    expect(
-      boxDeco.border,
-      const Border(top: BorderSide(color: AppTheme.border, width: 1)),
-    );
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Library'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
+    expect(find.text('Profile'), findsOneWidget);
+    expect(find.bySemanticsLabel('Quick AI Studio'), findsOneWidget);
   });
 }

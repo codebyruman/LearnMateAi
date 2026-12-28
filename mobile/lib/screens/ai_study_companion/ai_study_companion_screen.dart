@@ -10,6 +10,7 @@ import '../../services/ai_summary_service.dart';
 import '../../services/share_service.dart';
 import '../../services/study_history_service.dart';
 import '../../services/study_notes_storage_service.dart';
+import '../../widgets/lm_components.dart';
 
 typedef StudyCompanionGenerator = Future<StudyCompanionResponseData> Function({
   required String filePath,
@@ -41,14 +42,14 @@ class AiStudyCompanionScreen extends StatefulWidget {
 }
 
 class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
-  static const Color _mainText = Color(0xFFF8FAFF);
-  static const Color _secondaryText = Color(0xFFB6C2DF);
+  final GlobalKey _watchLearnKey = GlobalKey();
 
   StudyNote? _note;
   bool _isLoadingSaved = true;
   bool _isGenerating = false;
   bool _isSharing = false;
   bool _justCopied = false;
+  int _activeJumpTab = 0;
   String? _errorMessage;
   Timer? _copiedResetTimer;
 
@@ -255,6 +256,18 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
     }
   }
 
+  Future<void> _scrollToWatchLearn() async {
+    final targetContext = _watchLearnKey.currentContext;
+    if (targetContext == null) return;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    await Scrollable.ensureVisible(
+      targetContext,
+      duration:
+          reduceMotion ? Duration.zero : const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   String _formatError(Object error) {
     final raw = error.toString();
     return raw.startsWith('Exception: ') ? raw.substring(11) : raw;
@@ -266,7 +279,7 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
       ..showSnackBar(
         SnackBar(
           content: Text(message),
-          backgroundColor: isError ? Colors.redAccent : null,
+          backgroundColor: isError ? AppTheme.danger : null,
         ),
       );
   }
@@ -279,22 +292,23 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         backgroundColor: AppTheme.surfaceElevated,
-        foregroundColor: _mainText,
+        foregroundColor: AppTheme.textMain,
         shape: const Border(
           bottom: BorderSide(color: AppTheme.border, width: 1),
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'AI Study Companion',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            const LmTwoToneTitle(
+              leading: 'Study ',
+              accent: 'Companion',
+              fontSize: 17,
             ),
             Text(
               widget.fileName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: _secondaryText),
+              style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
             ),
           ],
         ),
@@ -308,7 +322,7 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
                   onPressed: _isGenerating ? null : _copyAll,
                   icon: Icon(
                     _justCopied ? Icons.check_rounded : Icons.copy_rounded,
-                    color: _justCopied ? const Color(0xFF22C55E) : null,
+                    color: _justCopied ? AppTheme.success : AppTheme.textMuted,
                   ),
                 ),
                 IconButton(
@@ -322,10 +336,13 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
                           height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: AppTheme.secondary,
+                            color: AppTheme.primary,
                           ),
                         )
-                      : const Icon(Icons.share_rounded),
+                      : const Icon(
+                          Icons.share_rounded,
+                          color: AppTheme.textMuted,
+                        ),
                 ),
                 IconButton(
                   tooltip: 'Regenerate Study Companion',
@@ -334,7 +351,7 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
                   onPressed: _isGenerating ? null : _generateOrRegenerate,
                   icon: const Icon(
                     Icons.refresh_rounded,
-                    color: AppTheme.secondary,
+                    color: AppTheme.primary,
                   ),
                 ),
               ],
@@ -364,35 +381,33 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
       return Center(
         key: const ValueKey('companion_generating'),
         child: Padding(
-          padding: const EdgeInsets.all(28),
+          padding: const EdgeInsets.all(24),
           child: Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: AppTheme.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: AppTheme.primary.withValues(alpha: 0.4),
-              ),
+              color: AppTheme.pastelPeach,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: AppTheme.pastelPeachBorder),
             ),
             child: const Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 CircularProgressIndicator(color: AppTheme.primary),
-                SizedBox(height: 20),
+                SizedBox(height: 18),
                 Text(
                   'AI is analyzing your PDF content...',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: _mainText,
+                    color: AppTheme.textMain,
                     fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                SizedBox(height: 8),
+                SizedBox(height: 6),
                 Text(
                   'Preparing your structured study explanation and YouTube learning topic searches.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: _secondaryText, fontSize: 13),
+                  style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
                 ),
               ],
             ),
@@ -402,47 +417,12 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
     }
 
     if (_errorMessage != null && _note == null) {
-      return Center(
+      return KeyedSubtree(
         key: const ValueKey('companion_error'),
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.error_outline_rounded,
-                color: Colors.redAccent,
-                size: 54,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Could Not Generate Study Companion',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: _mainText,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                _errorMessage!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: _secondaryText, fontSize: 13),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: _generateOrRegenerate,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('Retry'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primary,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(140, 48),
-                ),
-              ),
-            ],
-          ),
+        child: LmErrorState(
+          title: 'Could Not Generate Study Companion',
+          message: _errorMessage!,
+          onRetry: _generateOrRegenerate,
         ),
       );
     }
@@ -458,60 +438,50 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
     return Center(
       key: const ValueKey('companion_empty'),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(28),
+        padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: AppTheme.surfaceElevated,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: AppTheme.primary.withValues(alpha: 0.4),
-                ),
+                color: AppTheme.pastelLavender,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: AppTheme.pastelLavenderBorder),
               ),
               child: const Icon(
                 Icons.auto_awesome,
-                color: AppTheme.primary,
-                size: 46,
+                color: AppTheme.violetAccent,
+                size: 42,
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
             const Text(
               'AI Study Companion',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: _mainText,
+                color: AppTheme.textMain,
                 fontSize: 22,
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             const Text(
               'Generate a structured student-friendly explanation from this PDF along with targeted YouTube educational topic searches.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: _secondaryText,
+                color: AppTheme.textMuted,
                 fontSize: 14,
                 height: 1.5,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 22),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
                 onPressed: _generateOrRegenerate,
                 icon: const Icon(Icons.auto_awesome),
                 label: const Text('Generate Study Companion'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primary,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(double.infinity, 50),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
               ),
             ),
           ],
@@ -529,31 +499,46 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
         if (_isGenerating)
           const LinearProgressIndicator(
             color: AppTheme.primary,
-            backgroundColor: AppTheme.surface,
+            backgroundColor: AppTheme.peachTrack,
           ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
             children: [
               _buildSourceHeaderCard(note),
-              const SizedBox(height: 22),
+              const SizedBox(height: 14),
+              LmSegmentedPill(
+                firstLabel: 'Summary',
+                secondLabel: 'Video Topics (${note.topics.length})',
+                selectedIndex: _activeJumpTab,
+                onChanged: (idx) {
+                  setState(() => _activeJumpTab = idx);
+                  if (idx == 1) _scrollToWatchLearn();
+                },
+              ),
+              const SizedBox(height: 20),
               _buildSectionHeading(
                 tag: 'SECTION A',
                 title: 'Understand',
                 subtitle: 'Structured AI explanation from your PDF',
-                accent: AppTheme.primary,
+                accent: AppTheme.violetAccent,
+                pillBg: AppTheme.pastelLavender,
               ),
               const SizedBox(height: 12),
               if (structured != null)
                 ..._buildStructuredSummaryCards(structured)
               else
                 _buildLegacyMarkdownCard(note),
-              const SizedBox(height: 24),
-              _buildSectionHeading(
-                tag: 'SECTION B',
-                title: 'Watch & Learn',
-                subtitle: 'Targeted YouTube educational topic searches',
-                accent: AppTheme.secondary,
+              const SizedBox(height: 20),
+              Container(
+                key: _watchLearnKey,
+                child: _buildSectionHeading(
+                  tag: 'SECTION B',
+                  title: 'Watch & Learn',
+                  subtitle: 'Targeted YouTube educational topic searches',
+                  accent: AppTheme.primary,
+                  pillBg: AppTheme.pastelPeach,
+                ),
               ),
               const SizedBox(height: 12),
               if (note.topics.isNotEmpty)
@@ -577,27 +562,24 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
         '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: AppTheme.surfaceElevated,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.border),
+        color: AppTheme.pastelLavender,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.pastelLavenderBorder),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: AppTheme.primary.withValues(alpha: 0.16),
+              color: Colors.white,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: AppTheme.primary.withValues(alpha: 0.35),
-              ),
             ),
             child: const Icon(
               Icons.menu_book_rounded,
-              color: AppTheme.primary,
-              size: 22,
+              color: AppTheme.violetAccent,
+              size: 21,
             ),
           ),
           const SizedBox(width: 12),
@@ -612,18 +594,18 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: _mainText,
+                    color: AppTheme.textMain,
                     fontSize: 15,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
-                  'Generated from ${widget.fileName} · $updatedLabel',
+                  '${widget.fileName} · Updated $updatedLabel',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: _secondaryText,
+                    color: AppTheme.textMuted,
                     fontSize: 12,
                   ),
                 ),
@@ -640,23 +622,23 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
     required String title,
     required String subtitle,
     required Color accent,
+    required Color pillBg,
   }) {
     return Row(
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
           decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.16),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: accent.withValues(alpha: 0.4)),
+            color: pillBg,
+            borderRadius: BorderRadius.circular(999),
           ),
           child: Text(
             tag,
             style: TextStyle(
               color: accent,
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.8,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.6,
             ),
           ),
         ),
@@ -668,14 +650,17 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
               Text(
                 title,
                 style: const TextStyle(
-                  color: _mainText,
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textMain,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               Text(
                 subtitle,
-                style: const TextStyle(color: _secondaryText, fontSize: 12),
+                style: const TextStyle(
+                  color: AppTheme.textMuted,
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -692,13 +677,15 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
         _SummaryBlockCard(
           title: 'Document Overview',
           icon: Icons.summarize_outlined,
-          accent: AppTheme.primary,
+          accent: AppTheme.success,
+          surfaceColor: AppTheme.pastelMint,
+          borderColor: AppTheme.pastelMintBorder,
           child: SelectableText(
             summary.overview,
             style: const TextStyle(
-              color: _secondaryText,
+              color: AppTheme.textBody,
               fontSize: 14,
-              height: 1.5,
+              height: 1.55,
             ),
           ),
         ),
@@ -710,13 +697,15 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
         _SummaryBlockCard(
           title: 'Introduction',
           icon: Icons.lightbulb_outline_rounded,
-          accent: AppTheme.secondary,
+          accent: AppTheme.primary,
+          surfaceColor: AppTheme.pastelPeach,
+          borderColor: AppTheme.pastelPeachBorder,
           child: SelectableText(
             summary.introduction,
             style: const TextStyle(
-              color: _secondaryText,
+              color: AppTheme.textBody,
               fontSize: 14,
-              height: 1.5,
+              height: 1.55,
             ),
           ),
         ),
@@ -728,7 +717,9 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
         _SummaryBlockCard(
           title: 'Important Concepts',
           icon: Icons.hub_outlined,
-          accent: AppTheme.primary,
+          accent: AppTheme.secondary,
+          surfaceColor: AppTheme.pastelSky,
+          borderColor: AppTheme.pastelSkyBorder,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -741,18 +732,18 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
                       Text(
                         concept.title,
                         style: const TextStyle(
-                          color: _mainText,
+                          color: AppTheme.textMain,
                           fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 3),
                       SelectableText(
                         concept.explanation,
                         style: const TextStyle(
-                          color: _secondaryText,
+                          color: AppTheme.textBody,
                           fontSize: 13.5,
-                          height: 1.45,
+                          height: 1.48,
                         ),
                       ),
                     ],
@@ -769,7 +760,9 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
         _SummaryBlockCard(
           title: 'Key Points',
           icon: Icons.checklist_rounded,
-          accent: AppTheme.secondary,
+          accent: AppTheme.warning,
+          surfaceColor: AppTheme.pastelAmber,
+          borderColor: AppTheme.pastelAmberBorder,
           child: _BulletList(items: summary.keyPoints),
         ),
       );
@@ -780,7 +773,9 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
         _SummaryBlockCard(
           title: 'Important Definitions',
           icon: Icons.menu_book_outlined,
-          accent: AppTheme.primary,
+          accent: AppTheme.violetAccent,
+          surfaceColor: AppTheme.pastelLavender,
+          borderColor: AppTheme.pastelLavenderBorder,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -790,16 +785,16 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
                   child: RichText(
                     text: TextSpan(
                       style: const TextStyle(
-                        color: _secondaryText,
+                        color: AppTheme.textBody,
                         fontSize: 13.5,
-                        height: 1.45,
+                        height: 1.48,
                       ),
                       children: [
                         TextSpan(
                           text: '${def.term}: ',
                           style: const TextStyle(
-                            color: _mainText,
-                            fontWeight: FontWeight.bold,
+                            color: AppTheme.textMain,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                         TextSpan(text: def.definition),
@@ -819,6 +814,8 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
           title: 'Relevant Examples',
           icon: Icons.extension_outlined,
           accent: AppTheme.secondary,
+          surfaceColor: AppTheme.pastelSky,
+          borderColor: AppTheme.pastelSkyBorder,
           child: _BulletList(items: summary.examples),
         ),
       );
@@ -829,7 +826,9 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
         _SummaryBlockCard(
           title: 'Formulas & Technical Terms',
           icon: Icons.functions_rounded,
-          accent: const Color(0xFFFBBF24),
+          accent: AppTheme.warning,
+          surfaceColor: AppTheme.pastelAmber,
+          borderColor: AppTheme.pastelAmberBorder,
           child: _BulletList(items: summary.formulasOrTerms),
         ),
       );
@@ -840,7 +839,9 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
         _SummaryBlockCard(
           title: 'Final Revision Points',
           icon: Icons.school_outlined,
-          accent: const Color(0xFF22C55E),
+          accent: AppTheme.success,
+          surfaceColor: AppTheme.pastelMint,
+          borderColor: AppTheme.pastelMintBorder,
           child: _BulletList(items: summary.revisionNotes),
         ),
       );
@@ -853,16 +854,18 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
     return _SummaryBlockCard(
       title: 'Saved Study Notes',
       icon: Icons.notes_rounded,
-      accent: AppTheme.primary,
+      accent: AppTheme.violetAccent,
+      surfaceColor: AppTheme.pastelLavender,
+      borderColor: AppTheme.pastelLavenderBorder,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SelectableText(
             note.contentMarkdown,
             style: const TextStyle(
-              color: _secondaryText,
+              color: AppTheme.textBody,
               fontSize: 14,
-              height: 1.5,
+              height: 1.55,
             ),
           ),
           const SizedBox(height: 14),
@@ -871,7 +874,7 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
             icon: const Icon(Icons.auto_awesome, size: 18),
             label: const Text('Upgrade with Structured Topics & Videos'),
             style: OutlinedButton.styleFrom(
-              foregroundColor: _mainText,
+              foregroundColor: AppTheme.primary,
               minimumSize: const Size(double.infinity, 48),
               side: const BorderSide(color: AppTheme.primary),
             ),
@@ -886,23 +889,18 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppTheme.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            hasLegacyNote
-                ? 'Tap Upgrade or Regenerate above to extract YouTube learning topics from this PDF.'
-                : 'No distinct external video topics were extracted for this document.',
-            style: const TextStyle(
-              color: _secondaryText,
-              fontSize: 13,
-              height: 1.45,
-            ),
-          ),
-        ],
+      child: Text(
+        hasLegacyNote
+            ? 'Tap Upgrade or Regenerate above to extract YouTube learning topics from this PDF.'
+            : 'No distinct external video topics were extracted for this document.',
+        style: const TextStyle(
+          color: AppTheme.textMuted,
+          fontSize: 13.5,
+          height: 1.45,
+        ),
       ),
     );
   }
@@ -912,12 +910,16 @@ class _SummaryBlockCard extends StatelessWidget {
   final String title;
   final IconData icon;
   final Color accent;
+  final Color surfaceColor;
+  final Color borderColor;
   final Widget child;
 
   const _SummaryBlockCard({
     required this.title,
     required this.icon,
     required this.accent,
+    required this.surfaceColor,
+    required this.borderColor,
     required this.child,
   });
 
@@ -927,24 +929,24 @@ class _SummaryBlockCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.border),
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, color: accent, size: 18),
+              Icon(icon, color: accent, size: 19),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   title,
                   style: const TextStyle(
-                    color: Color(0xFFF8FAFF),
+                    color: AppTheme.textMain,
                     fontSize: 15,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -977,7 +979,7 @@ class _BulletList extends StatelessWidget {
                 const Text(
                   '• ',
                   style: TextStyle(
-                    color: AppTheme.secondary,
+                    color: AppTheme.primary,
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
                   ),
@@ -986,9 +988,9 @@ class _BulletList extends StatelessWidget {
                   child: SelectableText(
                     item,
                     style: const TextStyle(
-                      color: Color(0xFFB6C2DF),
+                      color: AppTheme.textBody,
                       fontSize: 13.5,
-                      height: 1.45,
+                      height: 1.48,
                     ),
                   ),
                 ),
@@ -1009,21 +1011,21 @@ class _TopicSearchCard extends StatelessWidget {
     required this.onWatch,
   });
 
-  Color _levelColor() {
+  (Color bg, Color fg) _levelColors() {
     switch (topic.level.toLowerCase()) {
       case 'beginner':
-        return const Color(0xFF22C55E);
+        return (AppTheme.pastelMintBorder, const Color(0xFF065F46));
       case 'advanced':
-        return AppTheme.primary;
+        return (AppTheme.pastelLavenderBorder, const Color(0xFF5B21B6));
       case 'intermediate':
       default:
-        return AppTheme.secondary;
+        return (AppTheme.pastelSkyBorder, const Color(0xFF1E40AF));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final badgeColor = _levelColor();
+    final (badgeBg, badgeFg) = _levelColors();
 
     return Semantics(
       label:
@@ -1032,9 +1034,9 @@ class _TopicSearchCard extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppTheme.border),
+          color: AppTheme.pastelPeach,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppTheme.pastelPeachBorder),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1046,9 +1048,9 @@ class _TopicSearchCard extends StatelessWidget {
                   child: Text(
                     topic.name,
                     style: const TextStyle(
-                      color: Color(0xFFF8FAFF),
+                      color: AppTheme.textMain,
                       fontSize: 15,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -1059,16 +1061,13 @@ class _TopicSearchCard extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: badgeColor.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: badgeColor.withValues(alpha: 0.45),
-                    ),
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
                     topic.level,
                     style: TextStyle(
-                      color: badgeColor,
+                      color: badgeFg,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1081,7 +1080,7 @@ class _TopicSearchCard extends StatelessWidget {
               Text(
                 topic.description,
                 style: const TextStyle(
-                  color: Color(0xFFB6C2DF),
+                  color: AppTheme.textBody,
                   fontSize: 13.5,
                   height: 1.45,
                 ),
@@ -1092,8 +1091,8 @@ class _TopicSearchCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: AppTheme.surfaceElevated,
-                borderRadius: BorderRadius.circular(10),
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: AppTheme.border),
               ),
               child: Text(
@@ -1101,7 +1100,7 @@ class _TopicSearchCard extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  color: Color(0xFFB6C2DF),
+                  color: AppTheme.textMuted,
                   fontSize: 12,
                 ),
               ),
@@ -1109,17 +1108,15 @@ class _TopicSearchCard extends StatelessWidget {
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton.icon(
+              child: OutlinedButton.icon(
                 onPressed: onWatch,
                 icon: const Icon(Icons.play_circle_outline_rounded, size: 20),
                 label: const Text('Watch Video on YouTube'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primary,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(double.infinity, 48),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: AppTheme.primary,
+                  side: const BorderSide(color: AppTheme.primary),
+                  shape: const StadiumBorder(),
                 ),
               ),
             ),

@@ -7,6 +7,7 @@ import '../../services/document_storage_service.dart';
 import '../../services/study_history_service.dart';
 import '../../widgets/action_card.dart';
 import '../../widgets/activity_card.dart';
+import '../../widgets/lm_components.dart';
 import '../analytics/learning_analytics_screen.dart';
 import '../planner/study_planner_screen.dart';
 
@@ -99,24 +100,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final latestDoc = _documents.isNotEmpty ? _documents.last : null;
 
     return Scaffold(
+      backgroundColor: AppTheme.background,
       body: DecoratedBox(
-        decoration: BoxDecoration(
-          color: AppTheme.background,
-          gradient: RadialGradient(
-            center: const Alignment(-0.75, -0.85),
-            radius: 1.35,
-            colors: [
-              AppTheme.primary.withValues(alpha: 0.11),
-              AppTheme.secondary.withValues(alpha: 0.05),
-              AppTheme.background,
-            ],
-            stops: const [0.0, 0.42, 1.0],
-          ),
-        ),
+        decoration: AppTheme.ambientBackgroundDecoration,
         child: SafeArea(
           child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.all(24.0),
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -126,14 +115,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Welcome back 👋',
-                            style: Theme.of(context)
-                                .textTheme
-                                .headlineSmall
-                                ?.copyWith(fontWeight: FontWeight.bold),
+                          const LmTwoToneTitle(
+                            leading: 'Welcome ',
+                            accent: 'back',
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 4),
                           Text(
                             _documents.isEmpty
                                 ? 'Upload a PDF to start studying with AI.'
@@ -146,27 +132,30 @@ class _HomeScreenState extends State<HomeScreen> {
                     Semantics(
                       button: true,
                       label: 'Open My Profile',
-                      child: InkWell(
-                        onTap: () => widget.onNavigateTab?.call(3),
-                        borderRadius: BorderRadius.circular(25),
-                        child: Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: AppTheme.surfaceElevated,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppTheme.border),
-                          ),
-                          child: const Icon(
-                            Icons.person_outline_rounded,
-                            color: AppTheme.textMain,
+                      child: Material(
+                        color: AppTheme.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          onTap: () => widget.onNavigateTab?.call(3),
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: AppTheme.border),
+                            ),
+                            child: const Icon(
+                              Icons.person_outline_rounded,
+                              color: AppTheme.textMain,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 _HeroAssistantCard(
                   latestDocument: latestDoc,
                   onPrimaryAction: () {
@@ -177,56 +166,64 @@ class _HomeScreenState extends State<HomeScreen> {
                     }
                   },
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 24),
                 const Text(
-                  'Quick Actions',
+                  'Study Tools',
                   style: TextStyle(
                     color: AppTheme.textMain,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 GridView.count(
                   crossAxisCount: 2,
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  crossAxisSpacing: 14,
-                  mainAxisSpacing: 14,
-                  childAspectRatio: 1.05,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: 1.12,
                   children: [
                     ActionCard(
                       title: 'Study Notes',
-                      subtitle: 'Structured AI notes from PDFs',
-                      icon: Icons.auto_awesome,
-                      color: AppTheme.primary,
+                      subtitle: 'Structured AI notes',
+                      icon: Icons.auto_awesome_rounded,
+                      color: AppTheme.violetAccent,
+                      surfaceColor: AppTheme.pastelLavender,
+                      borderColor: AppTheme.pastelLavenderBorder,
                       onTap: () => _launchQuickTool('summary', 'Study Notes'),
                     ),
                     ActionCard(
                       title: 'Ask AI',
                       subtitle: 'Chat with your study PDF',
                       icon: Icons.chat_bubble_outline_rounded,
-                      color: const Color(0xFF38BDA9),
+                      color: AppTheme.secondary,
+                      surfaceColor: AppTheme.pastelSky,
+                      borderColor: AppTheme.pastelSkyBorder,
                       onTap: () => _launchQuickTool('chat', 'Chat with PDF'),
                     ),
                     ActionCard(
                       title: 'Generate Quiz',
                       subtitle: 'Test your knowledge',
-                      icon: Icons.psychology_alt_rounded,
-                      color: const Color(0xFFFBBF24),
+                      icon: Icons.quiz_outlined,
+                      color: AppTheme.warning,
+                      surfaceColor: AppTheme.pastelAmber,
+                      borderColor: AppTheme.pastelAmberBorder,
                       onTap: () => _launchQuickTool('quiz', 'AI Quiz'),
                     ),
                     ActionCard(
                       title: 'Flashcards',
                       subtitle: 'Active recall flip cards',
-                      icon: Icons.style_rounded,
-                      color: AppTheme.secondary,
+                      icon: Icons.style_outlined,
+                      color: AppTheme.success,
+                      surfaceColor: AppTheme.pastelMint,
+                      borderColor: AppTheme.pastelMintBorder,
                       onTap: () =>
                           _launchQuickTool('flashcards', 'AI Flashcards'),
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
@@ -239,18 +236,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         icon: const Icon(
                           Icons.event_note_rounded,
-                          color: AppTheme.secondary,
+                          color: AppTheme.primary,
+                          size: 18,
                         ),
                         label: const Text('Study Planner'),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppTheme.textMain,
                           backgroundColor: AppTheme.surface,
-                          minimumSize: const Size(0, 48),
-                          side: const BorderSide(color: AppTheme.border),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
                         ),
                       ),
                     ),
@@ -265,24 +256,18 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         icon: const Icon(
                           Icons.insights_rounded,
-                          color: AppTheme.primary,
+                          color: AppTheme.secondary,
+                          size: 18,
                         ),
                         label: const Text('Analytics'),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppTheme.textMain,
                           backgroundColor: AppTheme.surface,
-                          minimumSize: const Size(0, 48),
-                          side: const BorderSide(color: AppTheme.border),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 24),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -290,8 +275,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       'Recent Activity',
                       style: TextStyle(
                         color: AppTheme.textMain,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     if (_recentActivities.isNotEmpty &&
@@ -302,7 +287,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 if (_recentActivities.isEmpty)
                   _EmptyActivityCard(
                     onOpenLibrary: widget.onNavigateTab != null
@@ -327,13 +312,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         );
                       },
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                   ],
               ],
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -352,89 +336,91 @@ class _HeroAssistantCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(22),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [
-            Color(0xFF8B5CF6),
-            Color(0xFF4F46E5),
-            Color(0xFF2563EB),
-          ],
+          colors: [AppTheme.pastelPeach, AppTheme.primarySoft],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        border: Border.all(color: AppTheme.pastelPeachBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.auto_awesome, color: Colors.white, size: 15),
-                SizedBox(width: 6),
-                Text(
-                  'AI STUDY ASSISTANT',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                  ),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
                 ),
-              ],
-            ),
+                decoration: BoxDecoration(
+                  color: AppTheme.primary,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.auto_awesome, color: Colors.white, size: 13),
+                    SizedBox(width: 5),
+                    Text(
+                      'AI WORKSPACE',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              const Icon(
+                Icons.picture_as_pdf_outlined,
+                color: AppTheme.textMuted,
+                size: 20,
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           const Text(
             'Learn Smarter, Faster',
             style: TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
+              color: AppTheme.textMain,
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             latestDocument == null
                 ? 'Generate structured study notes, chat with PDFs, and practice with quizzes & flashcards.'
-                : 'Continue reading: ${latestDocument!.name}',
+                : 'Continue reading: ${latestDocName(latestDocument!)}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 14,
+              color: AppTheme.textBody,
+              fontSize: 13.5,
               height: 1.45,
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           ElevatedButton.icon(
             onPressed: onPrimaryAction,
-            icon: const Icon(Icons.arrow_forward_rounded),
+            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
             label: Text(
               latestDocument != null ? 'Resume Studying' : 'Open Library',
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: const Color(0xFF5B21B6),
-              minimumSize: const Size(0, 48),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
             ),
           ),
         ],
       ),
     );
   }
+
+  String latestDocName(SavedDocument doc) => doc.name;
 }
 
 class _EmptyActivityCard extends StatelessWidget {
@@ -446,11 +432,11 @@ class _EmptyActivityCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.borderSubtle),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -463,7 +449,7 @@ class _EmptyActivityCard extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           const Text(
             'Open a PDF from your Library to start reading or generating AI notes.',
             style: TextStyle(
@@ -473,10 +459,10 @@ class _EmptyActivityCard extends StatelessWidget {
             ),
           ),
           if (onOpenLibrary != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             TextButton.icon(
               onPressed: onOpenLibrary,
-              icon: const Icon(Icons.library_books_outlined, size: 18),
+              icon: const Icon(Icons.menu_book_outlined, size: 18),
               label: const Text('Browse Library'),
             ),
           ],
@@ -536,7 +522,7 @@ class _PdfPickerSheetState extends State<_PdfPickerSheet> {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppTheme.textSubtle.withValues(alpha: 0.5),
+                    color: AppTheme.borderStrong,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -547,7 +533,7 @@ class _PdfPickerSheetState extends State<_PdfPickerSheet> {
                 style: const TextStyle(
                   color: AppTheme.textMain,
                   fontSize: 18,
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 12),
@@ -556,18 +542,11 @@ class _PdfPickerSheetState extends State<_PdfPickerSheet> {
                   controller: _searchController,
                   onChanged: (value) => setState(() => _query = value.trim()),
                   style: const TextStyle(color: AppTheme.textMain, fontSize: 14),
-                  decoration: InputDecoration(
+                  decoration: const InputDecoration(
                     hintText: 'Filter PDFs...',
-                    hintStyle: const TextStyle(color: AppTheme.textMuted),
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       Icons.search_rounded,
                       color: AppTheme.textMuted,
-                    ),
-                    filled: true,
-                    fillColor: AppTheme.background,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
                     ),
                   ),
                 ),
@@ -597,11 +576,11 @@ class _PdfPickerSheetState extends State<_PdfPickerSheet> {
                       return ListTile(
                         minTileHeight: 56,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
                         ),
                         leading: const Icon(
                           Icons.picture_as_pdf_rounded,
-                          color: Color(0xFFEF4444),
+                          color: AppTheme.danger,
                         ),
                         title: Text(
                           doc.name,

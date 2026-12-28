@@ -647,7 +647,7 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          backgroundColor: AppTheme.background,
+          backgroundColor: AppTheme.readerCanvas,
           appBar: _isFocusMode
               ? null
               : AppBar(
@@ -660,12 +660,15 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                     widget.fileName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 16),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   actions: [
                     IconButton(
                       onPressed: isSearching ? null : showSearchDialog,
-                      icon: const Icon(Icons.search),
+                      icon: const Icon(Icons.search_rounded),
                       tooltip: 'Search PDF',
                     ),
                     IconButton(
@@ -673,17 +676,28 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                       icon: const Icon(Icons.fullscreen_rounded),
                       tooltip: 'Focus Reading Mode',
                     ),
-                    IconButton(
-                      onPressed: openStudyNotes,
-                      tooltip: 'AI Study Notes',
-                      icon: const Icon(
-                        Icons.auto_awesome,
-                        color: AppTheme.primary,
+                    Padding(
+                      padding: const EdgeInsets.only(right: 2),
+                      child: IconButton(
+                        onPressed: openStudyNotes,
+                        tooltip: 'AI Study Notes',
+                        icon: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primarySoft,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.auto_awesome,
+                            color: AppTheme.primary,
+                            size: 18,
+                          ),
+                        ),
                       ),
                     ),
                     PopupMenuButton<String>(
                       tooltip: 'More AI Tools',
-                      color: AppTheme.surface,
+                      color: AppTheme.surfaceElevated,
                       icon: const Icon(Icons.more_vert_rounded),
                       onSelected: (action) {
                         if (action == 'chat') {
@@ -715,7 +729,7 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                             children: [
                               Icon(
                                 Icons.quiz_outlined,
-                                color: Color(0xFFFBBF24),
+                                color: AppTheme.warning,
                                 size: 20,
                               ),
                               SizedBox(width: 10),
@@ -729,7 +743,7 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                             children: [
                               Icon(
                                 Icons.style_rounded,
-                                color: AppTheme.secondary,
+                                color: AppTheme.success,
                                 size: 20,
                               ),
                               SizedBox(width: 10),
@@ -745,19 +759,19 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
               ? FloatingActionButton.small(
                   tooltip: 'Exit Focus Mode',
                   backgroundColor: AppTheme.surfaceElevated,
-                  foregroundColor: AppTheme.textMain,
+                  foregroundColor: AppTheme.primary,
                   onPressed: () => setState(() => _isFocusMode = false),
                   child: const Icon(Icons.fullscreen_exit_rounded),
                 )
               : null,
           body: DecoratedBox(
-            decoration: AppTheme.ambientBackgroundDecoration,
+            decoration: const BoxDecoration(color: AppTheme.readerCanvas),
             child: Column(
               children: [
               if (isSearching) ...[
                 const LinearProgressIndicator(
                   color: AppTheme.primary,
-                  backgroundColor: AppTheme.surface,
+                  backgroundColor: AppTheme.peachTrack,
                 ),
                 Container(
                   width: double.infinity,
@@ -765,10 +779,10 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                     horizontal: 16,
                     vertical: 8,
                   ),
-                  color: AppTheme.surface,
+                  color: AppTheme.pastelPeach,
                   child: const Text(
                     'Searching PDF and highlighting matches...',
-                    style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
+                    style: TextStyle(color: AppTheme.textBody, fontSize: 12),
                   ),
                 ),
               ] else if (highlightedPdfPath != null)
@@ -778,13 +792,18 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                     horizontal: 16,
                     vertical: 6,
                   ),
-                  color: AppTheme.surface,
+                  decoration: const BoxDecoration(
+                    color: AppTheme.pastelPeach,
+                    border: Border(
+                      bottom: BorderSide(color: AppTheme.pastelPeachBorder),
+                    ),
+                  ),
                   child: Row(
                     children: [
                       const Icon(
                         Icons.highlight_rounded,
                         size: 16,
-                        color: Color(0xFFFBBF24),
+                        color: AppTheme.warning,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -793,8 +812,9 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: AppTheme.textMuted,
+                            color: Color(0xFF9A3412),
                             fontSize: 12,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ),
@@ -879,26 +899,35 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                 ),
               ),
               if (!_isFocusMode)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: const BoxDecoration(
-                    color: AppTheme.surfaceElevated,
-                    border: Border(
-                      top: BorderSide(color: AppTheme.border, width: 1),
-                    ),
-                  ),
-                  child: SafeArea(
-                    top: false,
-                    child: AnimatedSwitcher(
-                      duration: reduceMotion
-                          ? Duration.zero
-                          : const Duration(milliseconds: 200),
-                      child: _showSecondaryToolbar
-                          ? _buildSecondaryToolbar(zoomDisplay)
-                          : _buildPrimaryToolbar(),
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.surfaceElevated,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: AppTheme.border),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppTheme.textMain.withValues(alpha: 0.06),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: AnimatedSwitcher(
+                        duration: reduceMotion
+                            ? Duration.zero
+                            : const Duration(milliseconds: 200),
+                        child: _showSecondaryToolbar
+                            ? _buildSecondaryToolbar(zoomDisplay)
+                            : _buildPrimaryToolbar(),
+                      ),
                     ),
                   ),
                 ),
@@ -934,13 +963,13 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
             onTap: _showGoToPageDialog,
             borderRadius: BorderRadius.circular(10),
             child: Container(
-              constraints: const BoxConstraints(minHeight: 44),
+              constraints: const BoxConstraints(minHeight: 40),
               alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               decoration: BoxDecoration(
-                color: AppTheme.background,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.borderSubtle),
+                color: AppTheme.surface,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: AppTheme.border),
               ),
               child: Text(
                 'Page $currentPage of $totalPages',
@@ -948,6 +977,7 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                   color: AppTheme.textMain,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -1011,11 +1041,11 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
           ),
         ),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
           decoration: BoxDecoration(
-            color: AppTheme.background,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppTheme.borderSubtle),
+            color: AppTheme.surface,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: AppTheme.border),
           ),
           child: Text(
             zoomDisplay,
@@ -1023,6 +1053,7 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
               color: AppTheme.textMain,
               fontSize: 13,
               fontWeight: FontWeight.w600,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
         ),
@@ -1073,11 +1104,7 @@ class _SearchPdfDialogState extends State<_SearchPdfDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: AppTheme.surface,
-      title: const Text(
-        'Search PDF',
-        style: TextStyle(color: AppTheme.textMain),
-      ),
+      title: const Text('Search PDF'),
       content: TextField(
         controller: _controller,
         autofocus: true,
@@ -1092,10 +1119,6 @@ class _SearchPdfDialogState extends State<_SearchPdfDialog> {
         ),
         ElevatedButton(
           onPressed: () => Navigator.of(context).pop(_controller.text),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.primary,
-            foregroundColor: Colors.white,
-          ),
           child: const Text('Search'),
         ),
       ],
@@ -1141,11 +1164,7 @@ class _GoToPageDialogState extends State<_GoToPageDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: AppTheme.surface,
-      title: const Text(
-        'Go to Page',
-        style: TextStyle(color: AppTheme.textMain),
-      ),
+      title: const Text('Go to Page'),
       content: TextField(
         controller: _controller,
         autofocus: true,
@@ -1164,10 +1183,6 @@ class _GoToPageDialogState extends State<_GoToPageDialog> {
         ),
         ElevatedButton(
           onPressed: _submit,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.primary,
-            foregroundColor: Colors.white,
-          ),
           child: const Text('Go'),
         ),
       ],

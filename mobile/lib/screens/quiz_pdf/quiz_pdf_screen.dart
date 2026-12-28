@@ -506,7 +506,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                   children: [
                     Text(
                       '${attempt.difficulty.toUpperCase()} · ${attempt.score}/${attempt.totalQuestions}',
-                      style: const TextStyle(color: Color(0xFFE2E8F0)),
+                      style: const TextStyle(color: AppTheme.textMain),
                     ),
                     Text(
                       '${attempt.percentage}%',
@@ -644,7 +644,7 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
                               Text(
                                 question.explanation,
                                 style: const TextStyle(
-                                  color: Color(0xFFE2E8F0),
+                                  color: AppTheme.textBody,
                                   fontSize: 13,
                                   height: 1.45,
                                 ),
@@ -925,7 +925,7 @@ class _QuizOptionCardState extends State<_QuizOptionCard> {
                     child: Text(
                       widget.text,
                       style: const TextStyle(
-                        color: Color(0xFFE2E8F0),
+                        color: AppTheme.textMain,
                         fontSize: 14,
                         height: 1.35,
                       ),

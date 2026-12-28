@@ -834,7 +834,7 @@ class _NoteSectionCardState extends State<_NoteSectionCard> {
               child: SelectableText(
                 cleanText,
                 style: const TextStyle(
-                  color: Color(0xFFE2E8F0),
+                  color: AppTheme.textBody,
                   fontSize: 14,
                   height: 1.55,
                 ),
@@ -850,7 +850,7 @@ class _NoteSectionCardState extends State<_NoteSectionCard> {
       child: SelectableText(
         cleanText,
         style: const TextStyle(
-          color: Color(0xFFE2E8F0),
+          color: AppTheme.textBody,
           fontSize: 14,
           height: 1.55,
         ),

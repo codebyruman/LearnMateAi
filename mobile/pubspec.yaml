@@ -40,7 +40,6 @@ dependencies:
   path_provider: ^2.1.6
   syncfusion_flutter_pdf: ^35.1.43
   http: ^1.7.0
-  video_player: ^2.14.1
   url_launcher: ^6.3.3
 
 dev_dependencies:
@@ -67,15 +66,14 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/animations/learnmate_splash.mp4
     - assets/images/learnmate_app_icon.png
 
 flutter_launcher_icons:
   android: true
   image_path: "assets/images/learnmate_app_icon.png"
-  adaptive_icon_background: "#040523"
+  adaptive_icon_background: "#F97316"
   adaptive_icon_foreground: "assets/images/learnmate_app_icon.png"
-  adaptive_icon_foreground_inset: 10
+  adaptive_icon_foreground_inset: 0
 
   # To add assets to your application, add an assets section, like this:
   # assets:

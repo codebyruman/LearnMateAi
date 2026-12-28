@@ -382,7 +382,7 @@ class _BreakdownRow extends StatelessWidget {
                 Text(
                   label,
                   style: const TextStyle(
-                    color: Color(0xFFE2E8F0),
+                    color: AppTheme.textMain,
                     fontSize: 13,
                   ),
                 ),

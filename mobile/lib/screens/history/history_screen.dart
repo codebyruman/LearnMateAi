@@ -4,6 +4,8 @@ import '../../core/app_theme.dart';
 import '../../core/utils/activity_navigation.dart';
 import '../../models/study_activity.dart';
 import '../../services/study_history_service.dart';
+import '../../widgets/activity_card.dart';
+import '../../widgets/lm_components.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -78,14 +80,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          backgroundColor: AppTheme.surface,
-          title: const Text(
-            'Clear Study History?',
-            style: TextStyle(color: AppTheme.textMain),
-          ),
+          title: const Text('Clear Study History?'),
           content: const Text(
             'This removes your activity log. Saved PDFs, notes, chats, quizzes, and flashcards stay intact.',
-            style: TextStyle(color: AppTheme.textMuted),
           ),
           actions: [
             TextButton(
@@ -96,7 +93,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               onPressed: () => Navigator.pop(dialogContext, true),
               child: const Text(
                 'Clear',
-                style: TextStyle(color: Colors.redAccent),
+                style: TextStyle(color: AppTheme.danger),
               ),
             ),
           ],
@@ -110,9 +107,37 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
   }
 
+  (Color fill, Color border) _cardPastelForType(String activityType) {
+    switch (activityType) {
+      case 'summary':
+        return (AppTheme.pastelLavender, AppTheme.pastelLavenderBorder);
+      case 'chat':
+        return (AppTheme.pastelSky, AppTheme.pastelSkyBorder);
+      case 'quiz':
+        return (AppTheme.pastelAmber, AppTheme.pastelAmberBorder);
+      case 'flashcards':
+        return (AppTheme.pastelMint, AppTheme.pastelMintBorder);
+      case 'read':
+      default:
+        return (AppTheme.pastelPeach, AppTheme.pastelPeachBorder);
+    }
+  }
+
+  String _dayGroupLabel(DateTime timestamp, DateTime nowLocal) {
+    final local = timestamp.toLocal();
+    final activityDay = DateTime(local.year, local.month, local.day);
+    final today = DateTime(nowLocal.year, nowLocal.month, nowLocal.day);
+    final diff = today.difference(activityDay).inDays;
+    if (diff <= 0) return 'TODAY';
+    if (diff == 1) return 'YESTERDAY';
+    return 'EARLIER';
+  }
+
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final countText =
+        '${_activities.length} ${_activities.length == 1 ? 'Activity' : 'Activities'}';
 
     return Scaffold(
       backgroundColor: AppTheme.background,
@@ -120,202 +145,118 @@ class _HistoryScreenState extends State<HistoryScreen> {
         decoration: AppTheme.ambientBackgroundDecoration,
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Study History',
-                    style: TextStyle(
-                      color: AppTheme.textMain,
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  if (_activities.isNotEmpty)
-                    IconButton(
-                      tooltip: 'Clear History',
-                      constraints:
-                          const BoxConstraints(minWidth: 48, minHeight: 48),
-                      onPressed: _confirmClearHistory,
-                      icon: const Icon(
-                        Icons.delete_sweep_outlined,
-                        color: AppTheme.textMuted,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Keep track of your learning journey.',
-                style: TextStyle(
-                  color: AppTheme.textMuted,
-                  fontSize: 14,
-                ),
-              ),
-              const SizedBox(height: 18),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppTheme.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppTheme.borderSubtle),
-                ),
-                child: Row(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Color.alphaBlend(
-                          AppTheme.primary.withValues(alpha: 0.14),
-                          AppTheme.surfaceElevated,
+                    const LmTwoToneTitle(leading: 'Study ', accent: 'History'),
+                    if (_activities.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Clear History',
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
                         ),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: AppTheme.primary.withValues(alpha: 0.35),
+                        onPressed: _confirmClearHistory,
+                        icon: const Icon(
+                          Icons.delete_sweep_outlined,
+                          color: AppTheme.textMuted,
                         ),
                       ),
-                      child: const Icon(
-                        Icons.history_rounded,
-                        color: Color(0xFFA78BFA),
-                        size: 26,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${_activities.length} ${_activities.length == 1 ? 'Activity' : 'Activities'}',
-                          style: const TextStyle(
-                            color: AppTheme.textMain,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        const Text(
-                          'Your recorded learning sessions',
-                          style: TextStyle(
-                            color: AppTheme.textMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
                   ],
                 ),
-              ),
-              if (_activities.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _searchController,
-                  onChanged: (value) => setState(() => _searchQuery = value),
-                  style: const TextStyle(color: AppTheme.textMain, fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: 'Search activities or PDFs...',
-                    hintStyle: const TextStyle(color: AppTheme.textMuted),
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      color: AppTheme.textMuted,
-                      size: 20,
+                const SizedBox(height: 4),
+                const Text(
+                  'Keep track of your learning journey.',
+                  style: TextStyle(color: AppTheme.textMuted, fontSize: 13.5),
+                ),
+                const SizedBox(height: 16),
+                LmStatTile(
+                  value: _activities.length.toString().padLeft(2, '0'),
+                  label: countText,
+                  badgeColor: AppTheme.pastelPeachBorder,
+                ),
+                if (_activities.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (value) => setState(() => _searchQuery = value),
+                    style: const TextStyle(
+                      color: AppTheme.textMain,
+                      fontSize: 14,
                     ),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            tooltip: 'Clear Search',
-                            constraints: const BoxConstraints(
-                              minWidth: 48,
-                              minHeight: 48,
-                            ),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                            icon: const Icon(
-                              Icons.close_rounded,
-                              color: AppTheme.textMuted,
-                              size: 18,
-                            ),
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: AppTheme.surface,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide:
-                          const BorderSide(color: AppTheme.borderSubtle),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide:
-                          const BorderSide(color: AppTheme.borderSubtle),
+                    decoration: InputDecoration(
+                      hintText: 'Search activities or PDFs...',
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        color: AppTheme.textMuted,
+                        size: 20,
+                      ),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Clear Search',
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                color: AppTheme.textMuted,
+                                size: 18,
+                              ),
+                            )
+                          : null,
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: _filters.map((filter) {
-                      final selected = _selectedFilter == filter.id;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: FilterChip(
-                          label: Text(filter.label),
-                          selected: selected,
-                          selectedColor: AppTheme.primary,
-                          backgroundColor: AppTheme.surface,
-                          checkmarkColor: Colors.white,
-                          side: BorderSide(
-                            color: selected
-                                ? AppTheme.primary
-                                : AppTheme.borderSubtle,
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: _filters.map((filter) {
+                        final selected = _selectedFilter == filter.id;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FilterChip(
+                            label: Text(filter.label),
+                            selected: selected,
+                            selectedColor: AppTheme.primary,
+                            backgroundColor: AppTheme.peachTrack,
+                            checkmarkColor: Colors.white,
+                            side: const BorderSide(color: Colors.transparent),
+                            labelStyle: TextStyle(
+                              color:
+                                  selected ? Colors.white : AppTheme.textMain,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            onSelected: (_) =>
+                                setState(() => _selectedFilter = filter.id),
                           ),
-                          labelStyle: TextStyle(
-                            color:
-                                selected ? Colors.white : AppTheme.textMuted,
-                            fontSize: 12,
-                            fontWeight:
-                                selected ? FontWeight.w600 : FontWeight.normal,
-                          ),
-                          onSelected: (_) =>
-                              setState(() => _selectedFilter = filter.id),
-                        ),
-                      );
-                    }).toList(),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    child: _buildContent(),
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
-              const Text(
-                'Recent Activities',
-                style: TextStyle(
-                  color: AppTheme.textMain,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  child: _buildContent(),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -329,38 +270,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
 
     if (_activities.isEmpty) {
-      return Center(
-        key: const ValueKey('empty_history'),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.only(bottom: 24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.history_toggle_off_rounded,
-                size: 64,
-                color: Colors.grey.shade700,
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'No Study Activity Yet',
-                style: TextStyle(
-                  color: AppTheme.textMain,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Open a PDF, generate study notes, chat, or take a quiz to see your history here.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppTheme.textMuted,
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ),
+      return const SingleChildScrollView(
+        key: ValueKey('empty_history'),
+        child: LmEmptyState(
+          icon: Icons.history_toggle_off_rounded,
+          title: 'No Study Activity Yet',
+          message:
+              'Open a PDF, generate study notes, chat, or take a quiz to see your history here.',
         ),
       );
     }
@@ -389,9 +305,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             const SizedBox(height: 8),
             TextButton(
               onPressed: _resetFilters,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(120, 48),
-              ),
+              style: TextButton.styleFrom(minimumSize: const Size(120, 48)),
               child: const Text('Reset Filters'),
             ),
           ],
@@ -399,126 +313,58 @@ class _HistoryScreenState extends State<HistoryScreen> {
       );
     }
 
-    return ListView.separated(
+    final nowLocal = DateTime.now();
+    return ListView.builder(
       key: const ValueKey('list_history'),
       padding: const EdgeInsets.only(bottom: 24),
       itemCount: filtered.length,
-      separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final activity = filtered[index];
-        return _HistoryActivityCard(
-          activity: activity,
-          onTap: () => openActivityTarget(context, activity),
-        );
-      },
-    );
-  }
-}
+        final group = _dayGroupLabel(activity.createdAt, nowLocal);
+        final showHeader = index == 0 ||
+            _dayGroupLabel(filtered[index - 1].createdAt, nowLocal) != group;
+        final visuals = activityVisuals(activity.activityType);
+        final (cardFill, cardBorder) =
+            _cardPastelForType(activity.activityType);
+        final subtitle = activity.detail.isEmpty
+            ? activity.typeLabel
+            : '${activity.typeLabel} · ${activity.detail}';
 
-class _HistoryActivityCard extends StatefulWidget {
-  final StudyActivity activity;
-  final VoidCallback onTap;
-
-  const _HistoryActivityCard({
-    required this.activity,
-    required this.onTap,
-  });
-
-  @override
-  State<_HistoryActivityCard> createState() => _HistoryActivityCardState();
-}
-
-class _HistoryActivityCardState extends State<_HistoryActivityCard> {
-  bool _isFocused = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final activity = widget.activity;
-    final visuals = activityVisuals(activity.activityType);
-    final subtitle = activity.detail.isEmpty
-        ? activity.typeLabel
-        : '${activity.typeLabel} · ${activity.detail}';
-    final timeAgo = formatRelativeTime(activity.createdAt);
-
-    return Semantics(
-      button: true,
-      label: '${activity.documentTitle}, $subtitle, $timeAgo',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: widget.onTap,
-          onFocusChange: (focused) => setState(() => _isFocused = focused),
-          borderRadius: BorderRadius.circular(18),
-          child: Ink(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppTheme.surface,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: _isFocused ? AppTheme.secondary : AppTheme.borderSubtle,
-                width: _isFocused ? 1.6 : 1.0,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (showHeader) ...[
+              if (index > 0) const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  group,
+                  style: const TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: ActivityCard(
+                title: activity.documentTitle,
+                subtitle: subtitle,
+                time: formatRelativeTime(activity.createdAt),
+                icon: visuals.icon,
+                color: visuals.color,
+                surfaceColor: cardFill,
+                borderColor: cardBorder,
+                actionLabel: 'Open',
+                onTap: () => openActivityTarget(context, activity),
               ),
             ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: visuals.color.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    visuals.icon,
-                    color: visuals.color,
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        activity.documentTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppTheme.textMain,
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppTheme.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        timeAgo,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppTheme.textSubtle,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 15,
-                  color: AppTheme.textSubtle,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+          ],
+        );
+      },
     );
   }
 }

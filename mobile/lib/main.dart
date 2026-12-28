@@ -1,13 +1,29 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'core/app_theme.dart';
 import 'screens/splash/splash_screen.dart';
 import 'services/profile_storage_service.dart';
 
 // Application entry point
-Future<void> main() async {
+void main() {
+  debugPrint('[STARTUP] main() started');
   WidgetsFlutterBinding.ensureInitialized();
-  await ProfileStorageService.getProfile();
+  debugPrint('[STARTUP] Binding initialized, scheduling non-blocking profile load');
+  unawaited(_hydrateProfileSafely());
   runApp(const LearnMateApp());
+  debugPrint('[STARTUP] runApp called');
+}
+
+Future<void> _hydrateProfileSafely() async {
+  try {
+    await ProfileStorageService.getProfile().timeout(
+      const Duration(seconds: 3),
+    );
+    debugPrint('[STARTUP] Profile loading completed');
+  } catch (error) {
+    debugPrint('[STARTUP] Profile loading fallback triggered: $error');
+  }
 }
 
 // Root widget of our application

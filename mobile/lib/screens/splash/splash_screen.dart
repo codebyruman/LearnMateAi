@@ -2,27 +2,23 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
 
 import '../../core/app_theme.dart';
+import '../../widgets/lm_components.dart';
 import '../../widgets/main_navigation.dart';
 
-typedef SplashVideoControllerFactory = VideoPlayerController Function(
-  String assetPath,
-);
-
-/// Full-screen cold-launch splash screen that plays the 3D MP4 intro once
-/// and automatically replaces itself with [MainNavigation].
+/// Option B cold-launch animated splash screen matching LearnMate AI's
+/// Warm Scholar Light palette (#FFFFFF canvas, #FFF7ED halo, #F97316 orange).
 class SplashScreen extends StatefulWidget {
   final WidgetBuilder? nextScreenBuilder;
-  final SplashVideoControllerFactory? controllerFactory;
+  final Duration splashDuration;
   final Duration fallbackTimeout;
 
   const SplashScreen({
     super.key,
     this.nextScreenBuilder,
-    this.controllerFactory,
-    this.fallbackTimeout = const Duration(seconds: 8),
+    this.splashDuration = const Duration(milliseconds: 1700),
+    this.fallbackTimeout = const Duration(seconds: 4),
   });
 
   @override
@@ -30,135 +26,112 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen>
-    with WidgetsBindingObserver {
-  static const String _splashAsset = 'assets/animations/learnmate_splash.mp4';
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _iconScale;
+  late final Animation<double> _iconOpacity;
+  late final Animation<double> _haloScale;
+  late final Animation<double> _textOpacity;
+  late final Animation<Offset> _textSlide;
 
-  VideoPlayerController? _controller;
+  Timer? _navigationTimer;
   Timer? _safetyTimer;
   bool _navigated = false;
-  bool _isVideoReady = false;
-  bool _hasStartedPlaying = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _setImmersive(true);
+    debugPrint('[SPLASH] SplashScreen mounted');
+    _applyLightSystemUi();
+
+    _controller = AnimationController(
+      vsync: this,
+      duration: widget.splashDuration,
+    );
+
+    _iconScale = Tween<double>(begin: 0.72, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.0, 0.55, curve: Curves.easeOutBack),
+      ),
+    );
+    _iconOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.0, 0.35, curve: Curves.easeOut),
+      ),
+    );
+    _haloScale = Tween<double>(begin: 0.85, end: 1.18).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.1, 0.85, curve: Curves.easeOutCubic),
+      ),
+    );
+    _textOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.32, 0.72, curve: Curves.easeOut),
+      ),
+    );
+    _textSlide = Tween<Offset>(
+      begin: const Offset(0, 0.18),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.32, 0.72, curve: Curves.easeOutCubic),
+      ),
+    );
+
     _safetyTimer = Timer(widget.fallbackTimeout, _navigateToHome);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _navigated) return;
+      _startAnimationAndScheduleHome();
+    });
+  }
+
+  void _startAnimationAndScheduleHome() {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (reduceMotion) {
+      _controller.value = 1.0;
+      _navigationTimer = Timer(
+        Duration(
+          milliseconds: widget.splashDuration.inMilliseconds.clamp(50, 350),
+        ),
+        _navigateToHome,
+      );
+      return;
+    }
+
+    _controller.forward().whenComplete(() {
       if (mounted && !_navigated) {
-        _initializeAndPlay();
+        _navigateToHome();
       }
     });
   }
 
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _safetyTimer?.cancel();
-    if (!_navigated) {
-      _setImmersive(false);
-    }
-    final controller = _controller;
-    if (controller != null) {
-      controller.removeListener(_onVideoTick);
-      controller.dispose();
-    }
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final controller = _controller;
-    if (_navigated || controller == null || !_isVideoReady) return;
-
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
-      if (controller.value.isPlaying) {
-        controller.pause();
-      }
-    } else if (state == AppLifecycleState.resumed) {
-      if (_isPlaybackFinished(controller.value)) {
-        _navigateToHome();
-      } else if (!controller.value.isPlaying) {
-        controller.play();
-      }
-    }
-  }
-
-  Future<void> _setImmersive(bool enabled) async {
+  Future<void> _applyLightSystemUi() async {
     try {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       SystemChrome.setSystemUIOverlayStyle(
-        SystemUiOverlayStyle(
-          statusBarColor: enabled ? Colors.transparent : AppTheme.background,
-          systemNavigationBarColor:
-              enabled ? Colors.transparent : AppTheme.background,
-          statusBarIconBrightness: Brightness.light,
-          systemNavigationBarIconBrightness: Brightness.light,
+        const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: AppTheme.background,
+          statusBarIconBrightness: Brightness.dark,
+          systemNavigationBarIconBrightness: Brightness.dark,
         ),
       );
     } catch (_) {
-      // Ignore platform channel failures in headless test environments.
+      // Ignore platform channel failures in headless widget tests.
     }
-  }
-
-  Future<void> _initializeAndPlay() async {
-    VideoPlayerController? controller;
-    try {
-      controller = widget.controllerFactory?.call(_splashAsset) ??
-          VideoPlayerController.asset(_splashAsset);
-      _controller = controller;
-      controller.addListener(_onVideoTick);
-
-      await controller.initialize();
-      if (!mounted || _navigated) return;
-
-      await controller.setLooping(false);
-      await controller.setVolume(1.0);
-      if (!mounted || _navigated) return;
-
-      setState(() => _isVideoReady = true);
-      await controller.play();
-    } catch (_) {
-      _navigateToHome();
-    }
-  }
-
-  void _onVideoTick() {
-    final controller = _controller;
-    if (controller == null || _navigated) return;
-
-    final value = controller.value;
-    if (value.hasError) {
-      _navigateToHome();
-      return;
-    }
-
-    if (!value.isInitialized) return;
-    if (value.isPlaying) {
-      _hasStartedPlaying = true;
-    }
-
-    if (_isPlaybackFinished(value)) {
-      _navigateToHome();
-    }
-  }
-
-  bool _isPlaybackFinished(VideoPlayerValue value) {
-    if (!value.isInitialized || value.duration <= Duration.zero) return false;
-    final nearEnd =
-        value.position >= value.duration - const Duration(milliseconds: 80);
-    final stoppedAfterPlay =
-        _hasStartedPlaying && !value.isPlaying && value.position > Duration.zero;
-    return nearEnd || stoppedAfterPlay;
   }
 
   void _navigateToHome() {
     if (_navigated || !mounted) return;
     _navigated = true;
+    _navigationTimer?.cancel();
     _safetyTimer?.cancel();
-    _setImmersive(false);
+    debugPrint('[SPLASH] Navigating to MainNavigation');
 
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     Navigator.of(context).pushReplacement(
@@ -175,33 +148,129 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
-    final controller = _controller;
-    final videoSize = controller?.value.size;
-    final videoWidth =
-        (videoSize != null && videoSize.width > 0) ? videoSize.width : 1080.0;
-    final videoHeight =
-        (videoSize != null && videoSize.height > 0) ? videoSize.height : 1920.0;
+  void dispose() {
+    _navigationTimer?.cancel();
+    _safetyTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
 
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.background,
       body: SizedBox.expand(
-        child: ColoredBox(
-          color: AppTheme.background,
-          child: (_isVideoReady &&
-                  controller != null &&
-                  controller.value.isInitialized)
-              ? ClipRect(
-                  child: FittedBox(
-                    fit: BoxFit.cover,
-                    child: SizedBox(
-                      width: videoWidth,
-                      height: videoHeight,
-                      child: VideoPlayer(controller),
+        child: DecoratedBox(
+          decoration: AppTheme.ambientBackgroundDecoration,
+          child: SafeArea(
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                return Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Transform.scale(
+                          scale: _haloScale.value,
+                          child: Container(
+                            width: 156,
+                            height: 156,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppTheme.pastelPeach,
+                              border: Border.all(
+                                color: AppTheme.pastelPeachBorder,
+                              ),
+                            ),
+                          ),
+                        ),
+                        FadeTransition(
+                          opacity: _iconOpacity,
+                          child: ScaleTransition(
+                            scale: _iconScale,
+                            child: Container(
+                              key: const Key('splash_brand_logo'),
+                              width: 108,
+                              height: 108,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(28),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color:
+                                        AppTheme.primary.withValues(alpha: 0.28),
+                                    blurRadius: 28,
+                                    offset: const Offset(0, 12),
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(28),
+                                child: Image.asset(
+                                  'assets/images/learnmate_app_icon.png',
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 256,
+                                  errorBuilder: (_, _, _) => const DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.primary,
+                                    ),
+                                    child: Icon(
+                                      Icons.auto_awesome_rounded,
+                                      color: Colors.white,
+                                      size: 48,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                )
-              : const SizedBox.shrink(),
+                    const SizedBox(height: 26),
+                    FadeTransition(
+                      opacity: _textOpacity,
+                      child: SlideTransition(
+                        position: _textSlide,
+                        child: Column(
+                          children: [
+                            const LmTwoToneTitle(
+                              leading: 'LearnMate ',
+                              accent: 'AI',
+                              fontSize: 28,
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Learn Smarter. Faster.',
+                              style: TextStyle(
+                                color: AppTheme.textMuted,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 22),
+                            SizedBox(
+                              width: 120,
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                  value: _controller.value.clamp(0.05, 1.0),
+                                  minHeight: 4,
+                                  backgroundColor: AppTheme.peachTrack,
+                                  color: AppTheme.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
         ),
       ),
     );

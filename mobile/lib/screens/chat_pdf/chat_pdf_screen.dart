@@ -441,7 +441,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
                 child: OutlinedButton(
                   onPressed: _isSending ? null : () => _sendQuestion(prompt),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFE2E8F0),
+                    foregroundColor: AppTheme.textMain,
                     backgroundColor: AppTheme.surface,
                     minimumSize: const Size(0, 48),
                     side: BorderSide(
@@ -522,19 +522,19 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      color: Colors.redAccent.withValues(alpha: 0.14),
+      color: AppTheme.danger.withValues(alpha: 0.1),
       child: Row(
         children: [
           const Icon(
             Icons.error_outline_rounded,
-            color: Colors.redAccent,
+            color: AppTheme.danger,
             size: 18,
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               _lastError!,
-              style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 12),
+              style: const TextStyle(color: AppTheme.danger, fontSize: 12),
             ),
           ),
           if (_failedQuestion != null)
@@ -554,9 +554,9 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 10, 12, 12),
       decoration: const BoxDecoration(
-        color: AppTheme.surface,
+        color: AppTheme.surfaceElevated,
         border: Border(
-          top: BorderSide(color: Color(0xFF252A3D), width: 1),
+          top: BorderSide(color: AppTheme.border, width: 1),
         ),
       ),
       child: Row(
@@ -665,14 +665,10 @@ class _ChatBubbleState extends State<_ChatBubble> {
         ),
         padding: const EdgeInsets.fromLTRB(14, 10, 10, 14),
         decoration: BoxDecoration(
-          color: isUser
-              ? AppTheme.primary.withValues(alpha: 0.22)
-              : AppTheme.surface,
-          borderRadius: BorderRadius.circular(16),
+          color: isUser ? AppTheme.pastelPeach : AppTheme.surface,
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isUser
-                ? AppTheme.primary.withValues(alpha: 0.45)
-                : AppTheme.borderSubtle,
+            color: isUser ? AppTheme.pastelPeachBorder : AppTheme.border,
           ),
         ),
         child: Column(
@@ -719,7 +715,7 @@ class _ChatBubbleState extends State<_ChatBubble> {
               child: SelectableText(
                 widget.message.text,
                 style: const TextStyle(
-                  color: Color(0xFFE2E8F0),
+                  color: AppTheme.textMain,
                   fontSize: 14,
                   height: 1.5,
                 ),

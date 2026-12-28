@@ -607,8 +607,8 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                       minimumSize: const Size(double.infinity, 48),
                       side: BorderSide(
                         color: card.isMastered
-                            ? const Color(0xFF22C55E)
-                            : const Color(0xFF334155),
+                            ? AppTheme.success
+                            : AppTheme.border,
                       ),
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(

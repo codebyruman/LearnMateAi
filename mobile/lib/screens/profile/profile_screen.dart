@@ -8,6 +8,7 @@ import '../../services/document_storage_service.dart';
 import '../../services/profile_storage_service.dart';
 import '../../services/study_history_service.dart';
 import '../../services/study_planner_storage_service.dart';
+import '../../widgets/lm_components.dart';
 import '../analytics/learning_analytics_screen.dart';
 import '../planner/study_planner_screen.dart';
 
@@ -93,32 +94,67 @@ class _ProfileScreenState extends State<ProfileScreen> {
         decoration: AppTheme.ambientBackgroundDecoration,
         child: SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'My Profile',
-                style: TextStyle(
-                  color: AppTheme.textMain,
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(20, 18, 12, 20),
-                decoration: BoxDecoration(
-                  color: AppTheme.surface,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppTheme.borderSubtle),
-                ),
-                child: Column(
-                  children: [
-                    Align(
-                      alignment: Alignment.topRight,
-                      child: IconButton(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const LmTwoToneTitle(leading: 'My ', accent: 'Profile'),
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(16, 16, 8, 16),
+                  decoration: BoxDecoration(
+                    color: AppTheme.pastelPeach,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: AppTheme.pastelPeachBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppTheme.primary,
+                        ),
+                        child: const CircleAvatar(
+                          radius: 28,
+                          backgroundColor: Colors.white,
+                          child: Icon(
+                            Icons.person_rounded,
+                            size: 32,
+                            color: AppTheme.primary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _profile.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppTheme.textMain,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${_profile.email} · Goal ${_profile.dailyGoalMinutes} min/day',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppTheme.textMuted,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
                         tooltip: 'Quick Edit Profile',
                         constraints: const BoxConstraints(
                           minWidth: 48,
@@ -127,157 +163,146 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         onPressed: _editProfileDialog,
                         icon: const Icon(
                           Icons.edit_outlined,
-                          color: AppTheme.secondary,
+                          color: AppTheme.primary,
                           size: 20,
                         ),
                       ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: [AppTheme.primary, AppTheme.secondary],
-                        ),
-                      ),
-                      child: const CircleAvatar(
-                        radius: 40,
-                        backgroundColor: AppTheme.surfaceElevated,
-                        child: Icon(
-                          Icons.person_rounded,
-                          size: 44,
-                          color: Color(0xFFA78BFA),
-                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildStatCard(
+                        Icons.folder_rounded,
+                        '${summary?.documentCount ?? 0}',
+                        'Documents',
+                        AppTheme.secondary,
+                        AppTheme.pastelSky,
+                        AppTheme.pastelSkyBorder,
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    Text(
-                      _profile.displayName,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: AppTheme.textMain,
-                        fontSize: 21,
-                        fontWeight: FontWeight.bold,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildStatCard(
+                        Icons.quiz_rounded,
+                        '${summary?.quizzesCompleted ?? 0}',
+                        'Quizzes',
+                        AppTheme.violetAccent,
+                        AppTheme.pastelLavender,
+                        AppTheme.pastelLavenderBorder,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${_profile.email} · Goal ${_profile.dailyGoalMinutes} min/day',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: AppTheme.textMuted,
-                        fontSize: 13,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildStatCard(
+                        Icons.local_fire_department_rounded,
+                        '${summary?.dayStreak ?? 0}d',
+                        'Day Streak',
+                        AppTheme.primary,
+                        AppTheme.pastelPeach,
+                        AppTheme.pastelPeachBorder,
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                'Learning Statistics',
-                style: TextStyle(
-                  color: AppTheme.textMain,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+                const SizedBox(height: 22),
+                const Text(
+                  'STUDY TOOLS',
+                  style: TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildStatCard(
-                      Icons.folder_rounded,
-                      '${summary?.documentCount ?? 0}',
-                      'Documents',
-                      const Color(0xFFA78BFA),
+                const SizedBox(height: 8),
+                _ProfileGroupCard(
+                  children: [
+                    _ProfileSettingRow(
+                      icon: Icons.event_note_rounded,
+                      iconColor: AppTheme.primary,
+                      title: 'Study Planner',
+                      subtitle: summary == null
+                          ? 'Schedule revision sessions'
+                          : '${summary.pendingTasks} pending · ${summary.completedTasks} completed',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const StudyPlannerScreen(),
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildStatCard(
-                      Icons.quiz_rounded,
-                      '${summary?.quizzesCompleted ?? 0}',
-                      'Quizzes',
-                      AppTheme.secondary,
+                    const Divider(height: 1, color: AppTheme.border),
+                    _ProfileSettingRow(
+                      icon: Icons.insights_rounded,
+                      iconColor: AppTheme.secondary,
+                      title: 'Learning Analytics',
+                      subtitle: summary == null
+                          ? 'View progress & quiz accuracy'
+                          : 'Quiz avg ${summary.averageQuizPercentage}% · ${summary.masteredFlashcards}/${summary.totalFlashcards} cards mastered',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const LearningAnalyticsScreen(),
+                        ),
+                      ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'PREFERENCES & SERVER',
+                  style: TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildStatCard(
-                      Icons.local_fire_department_rounded,
-                      '${summary?.dayStreak ?? 0}',
-                      'Day Streak',
-                      const Color(0xFFFBBF24),
+                ),
+                const SizedBox(height: 8),
+                _ProfileGroupCard(
+                  children: [
+                    _ProfileSettingRow(
+                      icon: Icons.person_outline_rounded,
+                      iconColor: AppTheme.violetAccent,
+                      title: 'Edit Profile',
+                      subtitle: 'Update name, email, and daily goal',
+                      onTap: _editProfileDialog,
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                'Study Tools & Settings',
-                style: TextStyle(
-                  color: AppTheme.textMain,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+                    const Divider(height: 1, color: AppTheme.border),
+                    _ProfileSettingRow(
+                      icon: Icons.dns_outlined,
+                      iconColor: AppTheme.secondary,
+                      title: 'Backend Server URL',
+                      subtitle: _profile.backendUrl,
+                      onTap: _configureBackendUrlDialog,
+                    ),
+                    const Divider(height: 1, color: AppTheme.border),
+                    _ProfileSettingRow(
+                      icon: Icons.storage_rounded,
+                      iconColor: AppTheme.success,
+                      title: 'Local PDF Storage',
+                      subtitle: summary == null
+                          ? 'Calculating storage...'
+                          : '${summary.documentCount} PDF(s) · ${summary.formattedStorageSize}',
+                      onTap: _loadData,
+                    ),
+                    const Divider(height: 1, color: AppTheme.border),
+                    _ProfileSettingRow(
+                      icon: Icons.info_outline_rounded,
+                      iconColor: AppTheme.textMuted,
+                      title: 'About LearnMate AI',
+                      subtitle: 'Version 1.0.0 · Warm Scholar Light Theme',
+                      onTap: _showAboutDialog,
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 12),
-              _ProfileSettingCard(
-                icon: Icons.event_note_rounded,
-                title: 'Study Planner',
-                subtitle: summary == null
-                    ? 'Schedule revision sessions'
-                    : '${summary.pendingTasks} pending · ${summary.completedTasks} completed',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const StudyPlannerScreen(),
-                  ),
-                ),
-              ),
-              _ProfileSettingCard(
-                icon: Icons.insights_rounded,
-                title: 'Learning Analytics',
-                subtitle: summary == null
-                    ? 'View progress & quiz accuracy'
-                    : 'Quiz avg ${summary.averageQuizPercentage}% · ${summary.masteredFlashcards}/${summary.totalFlashcards} cards mastered',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const LearningAnalyticsScreen(),
-                  ),
-                ),
-              ),
-              _ProfileSettingCard(
-                icon: Icons.person_outline_rounded,
-                title: 'Edit Profile',
-                subtitle: 'Update name, email, and daily goal',
-                onTap: _editProfileDialog,
-              ),
-              _ProfileSettingCard(
-                icon: Icons.dns_outlined,
-                title: 'Backend Server URL',
-                subtitle: _profile.backendUrl,
-                onTap: _configureBackendUrlDialog,
-              ),
-              _ProfileSettingCard(
-                icon: Icons.storage_rounded,
-                title: 'Local PDF Storage',
-                subtitle: summary == null
-                    ? 'Calculating storage...'
-                    : '${summary.documentCount} PDF(s) · ${summary.formattedStorageSize}',
-                onTap: _loadData,
-              ),
-              _ProfileSettingCard(
-                icon: Icons.info_outline_rounded,
-                title: 'About LearnMate AI',
-                subtitle: 'Version 1.0.0 · Material 3 Dark Theme',
-                onTap: _showAboutDialog,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -286,30 +311,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
     IconData icon,
     String value,
     String label,
-    Color color,
+    Color iconColor,
+    Color surfaceColor,
+    Color borderColor,
   ) {
     return Semantics(
       label: '$label: $value',
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
         decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.borderSubtle),
+          color: surfaceColor,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: borderColor),
         ),
         child: Column(
           children: [
-            Icon(icon, color: color, size: 24),
-            const SizedBox(height: 8),
+            Icon(icon, color: iconColor, size: 21),
+            const SizedBox(height: 6),
             Text(
               value,
               style: const TextStyle(
                 color: AppTheme.textMain,
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             Text(
               label,
               textAlign: TextAlign.center,
@@ -322,97 +350,108 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 }
 
-class _ProfileSettingCard extends StatefulWidget {
+class _ProfileGroupCard extends StatelessWidget {
+  final List<Widget> children;
+
+  const _ProfileGroupCard({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceElevated,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: children),
+    );
+  }
+}
+
+class _ProfileSettingRow extends StatefulWidget {
   final IconData icon;
+  final Color iconColor;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
 
-  const _ProfileSettingCard({
+  const _ProfileSettingRow({
     required this.icon,
+    required this.iconColor,
     required this.title,
     required this.subtitle,
     required this.onTap,
   });
 
   @override
-  State<_ProfileSettingCard> createState() => _ProfileSettingCardState();
+  State<_ProfileSettingRow> createState() => _ProfileSettingRowState();
 }
 
-class _ProfileSettingCardState extends State<_ProfileSettingCard> {
+class _ProfileSettingRowState extends State<_ProfileSettingRow> {
   bool _isFocused = false;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Semantics(
-        button: true,
-        label: '${widget.title}, ${widget.subtitle}',
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: widget.onTap,
-            onFocusChange: (focused) => setState(() => _isFocused = focused),
-            borderRadius: BorderRadius.circular(16),
-            child: Ink(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-              decoration: BoxDecoration(
-                color: AppTheme.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: _isFocused ? AppTheme.secondary : AppTheme.borderSubtle,
-                  width: _isFocused ? 1.6 : 1.0,
+    return Semantics(
+      button: true,
+      label: '${widget.title}, ${widget.subtitle}',
+      child: InkWell(
+        onTap: widget.onTap,
+        onFocusChange: (focused) => setState(() => _isFocused = focused),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: _isFocused
+              ? BoxDecoration(
+                  border: Border.all(color: AppTheme.secondary, width: 1.5),
+                )
+              : null,
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceMuted,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(
+                  widget.icon,
+                  color: widget.iconColor,
+                  size: 19,
                 ),
               ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primary.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(12),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.title,
+                      style: const TextStyle(
+                        color: AppTheme.textMain,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
                     ),
-                    child: Icon(
-                      widget.icon,
-                      color: const Color(0xFFA78BFA),
-                      size: 20,
+                    const SizedBox(height: 2),
+                    Text(
+                      widget.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppTheme.textMuted,
+                        fontSize: 12,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title,
-                          style: const TextStyle(
-                            color: AppTheme.textMain,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          widget.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppTheme.textMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 15,
-                    color: AppTheme.textSubtle,
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: AppTheme.textSubtle,
+              ),
+            ],
           ),
         ),
       ),
@@ -466,11 +505,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
     return FocusScope(
       autofocus: true,
       child: AlertDialog(
-        backgroundColor: AppTheme.surface,
-        title: const Text(
-          'Edit Profile',
-          style: TextStyle(color: AppTheme.textMain),
-        ),
+        title: const Text('Edit Profile'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -505,10 +540,6 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
           ),
           ElevatedButton(
             onPressed: _isSaving ? null : _save,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primary,
-              foregroundColor: Colors.white,
-            ),
             child: const Text('Save'),
           ),
         ],
@@ -580,11 +611,7 @@ class _BackendUrlDialogState extends State<_BackendUrlDialog> {
     return FocusScope(
       autofocus: true,
       child: AlertDialog(
-        backgroundColor: AppTheme.surface,
-        title: const Text(
-          'Backend Server URL',
-          style: TextStyle(color: AppTheme.textMain),
-        ),
+        title: const Text('Backend Server URL'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -608,8 +635,8 @@ class _BackendUrlDialogState extends State<_BackendUrlDialog> {
                 _connectionStatus!,
                 style: TextStyle(
                   color: _connectionStatus!.startsWith('Connected')
-                      ? const Color(0xFF22C55E)
-                      : Colors.redAccent,
+                      ? AppTheme.success
+                      : AppTheme.danger,
                   fontSize: 12,
                 ),
               ),
@@ -631,10 +658,6 @@ class _BackendUrlDialogState extends State<_BackendUrlDialog> {
           ),
           ElevatedButton(
             onPressed: _isSaving ? null : _save,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primary,
-              foregroundColor: Colors.white,
-            ),
             child: const Text('Save'),
           ),
         ],

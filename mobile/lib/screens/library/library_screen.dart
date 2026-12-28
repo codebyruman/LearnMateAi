@@ -4,6 +4,8 @@ import '../../core/app_theme.dart';
 import '../../services/document_storage_service.dart';
 import '../../services/pdf_service.dart';
 import '../../services/study_history_service.dart';
+import '../../services/study_notes_storage_service.dart';
+import '../../widgets/lm_components.dart';
 import '../ai_study_companion/ai_study_companion_screen.dart';
 import '../chat_pdf/chat_pdf_screen.dart';
 import '../flashcards_pdf/flashcards_pdf_screen.dart';
@@ -34,7 +36,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final TextEditingController _searchController = TextEditingController();
 
   List<SavedDocument> selectedFiles = [];
+  Map<String, int> _bookmarkCounts = {};
+  Set<String> _docsWithNotes = {};
   String _searchQuery = '';
+  int _selectedFilterIndex = 0; // 0 = All PDFs, 1 = Bookmarked
   bool isLoading = true;
   bool isUploading = false;
   bool _isOpeningSheet = false;
@@ -43,11 +48,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void initState() {
     super.initState();
+    DocumentStorageService.documentsVersion.addListener(loadDocuments);
+    StudyHistoryService.changeVersion.addListener(loadDocuments);
     loadDocuments();
   }
 
   @override
   void dispose() {
+    DocumentStorageService.documentsVersion.removeListener(loadDocuments);
+    StudyHistoryService.changeVersion.removeListener(loadDocuments);
     _searchController.dispose();
     super.dispose();
   }
@@ -62,9 +71,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     try {
       final documents = await DocumentStorageService.getSavedDocuments();
+      final noteDocIds = <String>{};
+      final counts = <String, int>{};
+      for (final doc in documents) {
+        final bookmarks = await DocumentStorageService.getBookmarks(doc.id);
+        counts[doc.id] = bookmarks.length;
+        final note = await StudyNotesStorageService.getNoteForDocument(doc.id);
+        if (note != null) {
+          noteDocIds.add(doc.id);
+        }
+      }
+
       if (!mounted) return;
       setState(() {
         selectedFiles = documents;
+        _bookmarkCounts = counts;
+        _docsWithNotes = noteDocIds;
         isLoading = false;
       });
     } catch (error) {
@@ -128,14 +150,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          backgroundColor: AppTheme.surface,
-          title: Text(
-            'Delete "${document.name}"?',
-            style: const TextStyle(color: AppTheme.textMain),
-          ),
+          title: Text('Delete "${document.name}"?'),
           content: const Text(
             'This permanently deletes the PDF along with its saved bookmarks, study notes, chat history, quizzes, and flashcards.',
-            style: TextStyle(color: AppTheme.textMuted, height: 1.45),
           ),
           actions: [
             TextButton(
@@ -146,7 +163,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               onPressed: () => Navigator.pop(dialogContext, true),
               child: const Text(
                 'Delete',
-                style: TextStyle(color: Colors.redAccent),
+                style: TextStyle(color: AppTheme.danger),
               ),
             ),
           ],
@@ -166,19 +183,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
       setState(() {
         selectedFiles.removeWhere((item) => item.id == document.id);
+        _bookmarkCounts.remove(document.id);
+        _docsWithNotes.remove(document.id);
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${document.name} deleted successfully.'),
-        ),
+        SnackBar(content: Text('${document.name} deleted successfully.')),
       );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to delete PDF: $error'),
-        ),
+        SnackBar(content: Text('Unable to delete PDF: $error')),
       );
     }
   }
@@ -303,92 +318,49 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return '${(kb / 1024).toStringAsFixed(2)} MB';
   }
 
+  String _padTwo(int value) => value.toString().padLeft(2, '0');
+
   @override
   Widget build(BuildContext context) {
     final totalBytes = selectedFiles.fold<int>(0, (sum, d) => sum + d.size);
-    final filteredFiles = _searchQuery.isEmpty
-        ? selectedFiles
-        : selectedFiles
-            .where(
-              (d) => d.name.toLowerCase().contains(_searchQuery.toLowerCase()),
-            )
-            .toList();
+    final notesReadyCount = selectedFiles
+        .where((doc) => _docsWithNotes.contains(doc.id))
+        .length;
+
+    final filteredFiles = selectedFiles.where((doc) {
+      if (_selectedFilterIndex == 1 && (_bookmarkCounts[doc.id] ?? 0) == 0) {
+        return false;
+      }
+      if (_searchQuery.isNotEmpty &&
+          !doc.name.toLowerCase().contains(_searchQuery.toLowerCase())) {
+        return false;
+      }
+      return true;
+    }).toList();
 
     return Scaffold(
+      backgroundColor: AppTheme.background,
       body: DecoratedBox(
         decoration: AppTheme.ambientBackgroundDecoration,
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-              const Text(
-                'My Library',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textMain,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Manage your study documents',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppTheme.textMuted,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppTheme.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppTheme.borderSubtle),
-                ),
-                child: Row(
+                Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Color.alphaBlend(
-                          AppTheme.primary.withValues(alpha: 0.14),
-                          AppTheme.surfaceElevated,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: AppTheme.primary.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.folder_rounded,
-                        color: AppTheme.primary,
-                        size: 26,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
+                    const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          LmTwoToneTitle(leading: 'My ', accent: 'Library'),
+                          SizedBox(height: 4),
                           Text(
-                            '${selectedFiles.length} ${selectedFiles.length == 1 ? 'Document' : 'Documents'}',
-                            style: const TextStyle(
-                              color: AppTheme.textMain,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            selectedFiles.isEmpty
-                                ? 'Your uploaded study materials'
-                                : '${_formatBytes(totalBytes)} stored locally',
-                            style: const TextStyle(
+                            'Manage your PDFs, bookmarks & AI notes',
+                            style: TextStyle(
+                              fontSize: 13.5,
                               color: AppTheme.textMuted,
-                              fontSize: 12,
                             ),
                           ),
                         ],
@@ -398,99 +370,112 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       onPressed: isUploading ? null : uploadDocument,
                       icon: const Icon(Icons.add_rounded, size: 18),
                       label: const Text('Add PDF'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primary,
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(0, 48),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: LmStatTile(
+                        value: _padTwo(selectedFiles.length),
+                        label:
+                            '${selectedFiles.length} ${selectedFiles.length == 1 ? 'Document' : 'Documents'}',
+                        badgeColor: AppTheme.pastelSkyBorder,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: LmStatTile(
+                        value: _padTwo(notesReadyCount),
+                        label: selectedFiles.isEmpty
+                            ? 'Notes Ready'
+                            : 'Notes · ${_formatBytes(totalBytes)}',
+                        badgeColor: AppTheme.pastelAmberBorder,
                       ),
                     ),
                   ],
                 ),
-              ),
-              if (isUploading) ...[
-                const SizedBox(height: 12),
-                const LinearProgressIndicator(
-                  color: AppTheme.primary,
-                  backgroundColor: AppTheme.surface,
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Saving selected PDFs...',
-                  style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
-                ),
-              ],
-              if (selectedFiles.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _searchController,
-                  onChanged: (value) =>
-                      setState(() => _searchQuery = value.trim()),
-                  style: const TextStyle(color: AppTheme.textMain, fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: 'Filter your PDFs...',
-                    hintStyle: const TextStyle(color: AppTheme.textMuted),
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      color: AppTheme.textMuted,
-                    ),
-                    suffixIcon: _searchQuery.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear Search',
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                            icon: const Icon(
-                              Icons.close_rounded,
-                              color: AppTheme.textMuted,
-                            ),
-                          ),
-                    filled: true,
-                    fillColor: AppTheme.surface,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: AppTheme.borderSubtle),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: AppTheme.borderSubtle),
-                    ),
+                if (isUploading) ...[
+                  const SizedBox(height: 12),
+                  const LinearProgressIndicator(
+                    color: AppTheme.primary,
+                    backgroundColor: AppTheme.peachTrack,
                   ),
-                ),
-              ],
-              const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
+                  const SizedBox(height: 6),
                   const Text(
-                    'Your Documents',
-                    style: TextStyle(
+                    'Saving selected PDFs...',
+                    style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
+                  ),
+                ],
+                if (selectedFiles.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  LmSegmentedPill(
+                    firstLabel: 'All PDFs',
+                    secondLabel: 'Bookmarked',
+                    selectedIndex: _selectedFilterIndex,
+                    onChanged: (idx) =>
+                        setState(() => _selectedFilterIndex = idx),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (value) =>
+                        setState(() => _searchQuery = value.trim()),
+                    style: const TextStyle(
                       color: AppTheme.textMain,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Filter your PDFs...',
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        color: AppTheme.textMuted,
+                      ),
+                      suffixIcon: _searchQuery.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear Search',
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                color: AppTheme.textMuted,
+                              ),
+                            ),
                     ),
                   ),
-                  if (selectedFiles.isNotEmpty)
-                    Text(
-                      'Long-press or tap ⋮ for AI tools',
-                      style: const TextStyle(
-                        color: AppTheme.textSubtle,
-                        fontSize: 11,
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Your Documents',
+                      style: TextStyle(
+                        color: AppTheme.textMain,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Expanded(child: _buildBody(filteredFiles)),
-            ],
+                    if (selectedFiles.isNotEmpty)
+                      const Text(
+                        'Tap ⋮ for AI tools',
+                        style: TextStyle(
+                          color: AppTheme.textSubtle,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Expanded(child: _buildBody(filteredFiles)),
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -503,114 +488,54 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
 
     if (_loadError != null && selectedFiles.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.error_outline_rounded,
-              color: Colors.redAccent,
-              size: 54,
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Unable to Load Documents',
-              style: TextStyle(
-                color: AppTheme.textMain,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _loadError!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppTheme.textMuted, fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: loadDocuments,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Retry'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primary,
-                foregroundColor: Colors.white,
-              ),
-            ),
-          ],
-        ),
+      return LmErrorState(
+        title: 'Unable to Load Documents',
+        message: _loadError!,
+        onRetry: loadDocuments,
       );
     }
 
     if (selectedFiles.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.picture_as_pdf_rounded,
-              size: 72,
-              color: Colors.grey.shade700,
-            ),
-            const SizedBox(height: 14),
-            const Text(
-              'No Documents Yet',
-              style: TextStyle(
-                color: AppTheme.textMain,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Upload your study PDFs to get started.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: AppTheme.textMuted,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(height: 20),
-            ElevatedButton.icon(
-              onPressed: isUploading ? null : uploadDocument,
-              icon: const Icon(Icons.upload_file_rounded),
-              label: Text(isUploading ? 'Saving PDFs...' : 'Upload PDF'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primary,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(0, 48),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 14,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ],
-        ),
+      return LmEmptyState(
+        icon: Icons.picture_as_pdf_rounded,
+        title: 'No Documents Yet',
+        message: 'Upload your study PDFs to read and unlock AI study tools.',
+        actionLabel: isUploading ? 'Saving PDFs...' : 'Upload PDF',
+        onAction: isUploading ? null : uploadDocument,
       );
     }
 
     if (filteredFiles.isEmpty) {
-      return const Center(
-        child: Text(
-          'No matching PDFs found.',
-          style: TextStyle(color: AppTheme.textMuted, fontSize: 14),
-        ),
+      return LmEmptyState(
+        icon: _selectedFilterIndex == 1
+            ? Icons.bookmark_border_rounded
+            : Icons.search_off_rounded,
+        title: _selectedFilterIndex == 1
+            ? 'No Bookmarked PDFs'
+            : 'No matching PDFs found.',
+        message: _selectedFilterIndex == 1
+            ? 'Bookmark pages while reading a PDF to see them here.'
+            : 'Try clearing your search query or switching tabs.',
+        accentColor: AppTheme.secondary,
+        surfaceColor: AppTheme.pastelSky,
       );
     }
 
     return ListView.separated(
+      padding: const EdgeInsets.only(bottom: 24),
       itemCount: filteredFiles.length,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
         final document = filteredFiles[index];
+        final bookmarkCount = _bookmarkCounts[document.id] ?? 0;
+        final hasNotes = _docsWithNotes.contains(document.id);
         return _LibraryDocumentCard(
           document: document,
           sizeLabel: _formatBytes(document.size),
+          bookmarkCount: bookmarkCount,
+          hasNotes: hasNotes,
           onOpen: () => openDocument(document),
+          onOpenNotes: () => openStudyNotes(document),
           onOpenActions: () => _openDocumentActions(document),
         );
       },
@@ -621,13 +546,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
 class _LibraryDocumentCard extends StatefulWidget {
   final SavedDocument document;
   final String sizeLabel;
+  final int bookmarkCount;
+  final bool hasNotes;
   final VoidCallback onOpen;
+  final VoidCallback onOpenNotes;
   final VoidCallback onOpenActions;
 
   const _LibraryDocumentCard({
     required this.document,
     required this.sizeLabel,
+    required this.bookmarkCount,
+    required this.hasNotes,
     required this.onOpen,
+    required this.onOpenNotes,
     required this.onOpenActions,
   });
 
@@ -642,101 +573,203 @@ class _LibraryDocumentCardState extends State<_LibraryDocumentCard> {
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final Color cardFill;
+    final Color cardBorder;
+    final Color tagBg;
+    final Color tagFg;
+    final String tagLabel;
+
+    if (widget.hasNotes) {
+      cardFill = AppTheme.pastelMint;
+      cardBorder = AppTheme.pastelMintBorder;
+      tagBg = AppTheme.pastelMintBorder;
+      tagFg = const Color(0xFF065F46);
+      tagLabel = 'AI Notes';
+    } else if (widget.bookmarkCount > 0) {
+      cardFill = AppTheme.pastelLavender;
+      cardBorder = AppTheme.pastelLavenderBorder;
+      tagBg = AppTheme.pastelLavenderBorder;
+      tagFg = const Color(0xFF5B21B6);
+      tagLabel = 'Bookmarked';
+    } else {
+      cardFill = AppTheme.pastelSky;
+      cardBorder = AppTheme.pastelSkyBorder;
+      tagBg = AppTheme.pastelSkyBorder;
+      tagFg = const Color(0xFF1E40AF);
+      tagLabel = 'PDF Study';
+    }
 
     return AnimatedScale(
-      scale: (_isPressed && !reduceMotion) ? 0.98 : 1.0,
+      scale: (_isPressed && !reduceMotion) ? 0.985 : 1.0,
       duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 120),
       curve: Curves.easeOut,
       child: Material(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
+        color: cardFill,
+        borderRadius: BorderRadius.circular(20),
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: _isFocused ? AppTheme.secondary : AppTheme.borderSubtle,
+              color: _isFocused ? AppTheme.secondary : cardBorder,
               width: _isFocused ? 2.0 : 1.0,
             ),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  label:
-                      'Open ${widget.document.name}, ${widget.sizeLabel}. Long press for actions',
-                  child: InkWell(
-                    onTap: widget.onOpen,
-                    onLongPress: widget.onOpenActions,
-                    onHighlightChanged: (value) {
-                      if (_isPressed != value) {
-                        setState(() => _isPressed = value);
-                      }
-                    },
-                    onFocusChange: (value) {
-                      if (_isFocused != value) {
-                        setState(() => _isFocused = value);
-                      }
-                    },
-                    borderRadius: const BorderRadius.horizontal(
-                      left: Radius.circular(16),
-                    ),
-                    child: ExcludeSemantics(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 15,
-                          vertical: 14,
+          child: Semantics(
+            button: true,
+            label:
+                'Open ${widget.document.name}, ${widget.sizeLabel}. Long press for actions',
+            child: InkWell(
+              onTap: widget.onOpen,
+              onLongPress: widget.onOpenActions,
+              onHighlightChanged: (value) {
+                if (_isPressed != value) setState(() => _isPressed = value);
+              },
+              onFocusChange: (value) {
+                if (_isFocused != value) setState(() => _isFocused = value);
+              },
+              borderRadius: BorderRadius.circular(20),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tagBg,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            tagLabel,
+                            style: TextStyle(
+                              color: tagFg,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.picture_as_pdf_rounded,
-                              color: Color(0xFFEF4444),
-                              size: 34,
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    widget.document.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: AppTheme.textMain,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    widget.sizeLabel,
-                                    style: const TextStyle(
-                                      color: AppTheme.textMuted,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
+                        const SizedBox(width: 8),
+                        if (widget.hasNotes)
+                          const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.check_circle_rounded,
+                                color: AppTheme.success,
+                                size: 14,
                               ),
-                            ),
-                          ],
+                              SizedBox(width: 4),
+                              Text(
+                                'Notes Ready',
+                                style: TextStyle(
+                                  color: AppTheme.success,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          )
+                        else
+                          const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.auto_awesome_outlined,
+                                color: AppTheme.primary,
+                                size: 14,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'Ready for AI',
+                                style: TextStyle(
+                                  color: AppTheme.primary,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: 'More actions for ${widget.document.name}',
+                          onPressed: widget.onOpenActions,
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          icon: const Icon(
+                            Icons.more_vert_rounded,
+                            color: AppTheme.textMuted,
+                            size: 20,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Text(
+                        widget.document.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppTheme.textMain,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 10),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Row(
+                        children: [
+                          Text(
+                            widget.bookmarkCount > 0
+                                ? '${widget.sizeLabel} · ${widget.bookmarkCount} bookmark${widget.bookmarkCount == 1 ? '' : 's'}'
+                                : widget.sizeLabel,
+                            style: const TextStyle(
+                              color: AppTheme.textMuted,
+                              fontSize: 12,
+                            ),
+                          ),
+                          const Spacer(),
+                          InkWell(
+                            onTap: widget.hasNotes
+                                ? widget.onOpenNotes
+                                : widget.onOpen,
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: AppTheme.border),
+                              ),
+                              child: Text(
+                                widget.hasNotes ? 'View Notes' : 'Open PDF',
+                                style: const TextStyle(
+                                  color: AppTheme.textMain,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              IconButton(
-                tooltip: 'More actions for ${widget.document.name}',
-                onPressed: widget.onOpenActions,
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                icon: const Icon(
-                  Icons.more_vert_rounded,
-                  color: AppTheme.textMuted,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -769,7 +802,7 @@ class _DocumentActionsSheet extends StatelessWidget {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppTheme.textSubtle.withValues(alpha: 0.5),
+                    color: AppTheme.borderStrong,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -779,7 +812,7 @@ class _DocumentActionsSheet extends StatelessWidget {
                 children: [
                   const Icon(
                     Icons.picture_as_pdf_rounded,
-                    color: Color(0xFFEF4444),
+                    color: AppTheme.danger,
                     size: 28,
                   ),
                   const SizedBox(width: 12),
@@ -794,7 +827,7 @@ class _DocumentActionsSheet extends StatelessWidget {
                           style: const TextStyle(
                             color: AppTheme.textMain,
                             fontSize: 16,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                         Text(
@@ -810,7 +843,7 @@ class _DocumentActionsSheet extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 14),
-              const Divider(color: AppTheme.borderSubtle),
+              const Divider(color: AppTheme.border),
               _ActionSheetTile(
                 icon: Icons.menu_book_rounded,
                 color: AppTheme.textMain,
@@ -831,20 +864,20 @@ class _DocumentActionsSheet extends StatelessWidget {
               ),
               _ActionSheetTile(
                 icon: Icons.quiz_outlined,
-                color: const Color(0xFFFBBF24),
+                color: AppTheme.warning,
                 label: 'AI Quiz',
                 onTap: () => Navigator.pop(context, 'quiz'),
               ),
               _ActionSheetTile(
                 icon: Icons.style_rounded,
-                color: const Color(0xFF38BDA9),
+                color: AppTheme.success,
                 label: 'AI Flashcards',
                 onTap: () => Navigator.pop(context, 'flashcards'),
               ),
-              const Divider(color: AppTheme.borderSubtle),
+              const Divider(color: AppTheme.border),
               _ActionSheetTile(
                 icon: Icons.delete_outline_rounded,
-                color: Colors.redAccent,
+                color: AppTheme.danger,
                 label: 'Delete PDF',
                 onTap: () => Navigator.pop(context, 'delete'),
               ),
@@ -878,7 +911,7 @@ class _ActionSheetTile extends StatelessWidget {
       title: Text(
         label,
         style: TextStyle(
-          color: color == Colors.redAccent ? Colors.redAccent : AppTheme.textMain,
+          color: color == AppTheme.danger ? AppTheme.danger : AppTheme.textMain,
           fontWeight: FontWeight.w500,
         ),
       ),

@@ -7,6 +7,8 @@ class ActionCard extends StatefulWidget {
   final String subtitle;
   final IconData icon;
   final Color color;
+  final Color? surfaceColor;
+  final Color? borderColor;
   final VoidCallback onTap;
 
   const ActionCard({
@@ -15,6 +17,8 @@ class ActionCard extends StatefulWidget {
     required this.subtitle,
     required this.icon,
     required this.color,
+    this.surfaceColor,
+    this.borderColor,
     required this.onTap,
   });
 
@@ -29,11 +33,13 @@ class _ActionCardState extends State<ActionCard> {
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final borderColor = _isFocused
+    final baseSurface = widget.surfaceColor ?? AppTheme.surface;
+    final baseBorder = widget.borderColor ?? AppTheme.border;
+    final activeBorder = _isFocused
         ? AppTheme.secondary
         : (_isPressed
-            ? widget.color.withValues(alpha: 0.55)
-            : AppTheme.border);
+            ? widget.color.withValues(alpha: 0.65)
+            : baseBorder);
 
     return Semantics(
       button: true,
@@ -62,46 +68,28 @@ class _ActionCardState extends State<ActionCard> {
             borderRadius: BorderRadius.circular(20),
             child: ExcludeSemantics(
               child: Ink(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(15),
                 decoration: BoxDecoration(
+                  color: baseSurface,
                   borderRadius: BorderRadius.circular(20),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color.lerp(
-                        AppTheme.surface,
-                        AppTheme.surfaceElevated,
-                        0.55,
-                      )!,
-                      AppTheme.surface,
-                    ],
-                  ),
                   border: Border.all(
-                    color: borderColor,
-                    width: _isFocused ? 2.0 : 1.2,
+                    color: activeBorder,
+                    width: _isFocused ? 2.0 : 1.0,
                   ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.all(9),
                       decoration: BoxDecoration(
-                        color: Color.alphaBlend(
-                          widget.color.withValues(alpha: 0.14),
-                          AppTheme.surfaceElevated,
-                        ),
+                        color: widget.color.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: widget.color.withValues(alpha: 0.35),
-                          width: 1.0,
-                        ),
                       ),
                       child: Icon(
                         widget.icon,
                         color: widget.color,
-                        size: 25,
+                        size: 22,
                       ),
                     ),
                     const Spacer(),
@@ -111,19 +99,19 @@ class _ActionCardState extends State<ActionCard> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: AppTheme.textMain,
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     Text(
                       widget.subtitle,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 11,
+                        fontSize: 11.5,
                         color: AppTheme.textMuted,
-                        height: 1.4,
+                        height: 1.35,
                       ),
                     ),
                   ],

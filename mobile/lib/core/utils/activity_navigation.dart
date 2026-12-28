@@ -8,24 +8,26 @@ import '../../screens/pdf_preview/pdf_preview_screen.dart';
 import '../../screens/quiz_pdf/quiz_pdf_screen.dart';
 import '../../services/document_storage_service.dart';
 
+import '../app_theme.dart';
+
 ({IconData icon, Color color}) activityVisuals(String activityType) {
   switch (activityType) {
     case 'summary':
-      return (icon: Icons.auto_awesome, color: const Color(0xFFA78BFA));
+      return (icon: Icons.auto_awesome, color: AppTheme.violetAccent);
     case 'chat':
       return (
         icon: Icons.chat_bubble_outline_rounded,
-        color: const Color(0xFF38BDF8),
+        color: AppTheme.secondary,
       );
     case 'quiz':
-      return (icon: Icons.quiz_rounded, color: const Color(0xFFFBBF24));
+      return (icon: Icons.quiz_rounded, color: AppTheme.warning);
     case 'flashcards':
-      return (icon: Icons.style_rounded, color: const Color(0xFF38BDA9));
+      return (icon: Icons.style_rounded, color: AppTheme.success);
     case 'read':
     default:
       return (
         icon: Icons.picture_as_pdf_rounded,
-        color: const Color(0xFFEF4444),
+        color: AppTheme.danger,
       );
   }
 }
