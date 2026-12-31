@@ -5,6 +5,7 @@ import '../../models/quiz_question.dart';
 import '../../services/ai_quiz_service.dart';
 import '../../services/quiz_storage_service.dart';
 import '../../services/study_history_service.dart';
+import '../../widgets/lm_components.dart';
 
 typedef PdfQuizGenerator = Future<List<QuizQuestion>> Function({
   required String filePath,
@@ -17,14 +18,14 @@ class QuizPdfScreen extends StatefulWidget {
   final String documentId;
   final String filePath;
   final String fileName;
-  final PdfQuizGenerator generateQuiz;
+  final PdfQuizGenerator? generateQuiz;
 
   const QuizPdfScreen({
     super.key,
     required this.documentId,
     required this.filePath,
     required this.fileName,
-    this.generateQuiz = AiQuizService.generateQuiz,
+    this.generateQuiz,
   });
 
   @override
@@ -32,14 +33,19 @@ class QuizPdfScreen extends StatefulWidget {
 }
 
 class _QuizPdfScreenState extends State<QuizPdfScreen> {
+  final TextEditingController _customCountController = TextEditingController();
+
   List<QuizQuestion> _questions = [];
   List<QuizAttempt> _attempts = [];
   bool _isLoadingSaved = true;
   bool _isGenerating = false;
   String? _errorMessage;
+  String? _partialWarning;
 
   String _selectedDifficulty = 'medium';
   int _selectedCount = 5;
+  bool _isCustomCount = false;
+  String? _customCountError;
   bool _showSetup = false;
 
   // Active quiz session state
@@ -53,6 +59,12 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
   void initState() {
     super.initState();
     _loadSavedData();
+  }
+
+  @override
+  void dispose() {
+    _customCountController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSavedData() async {
@@ -78,20 +90,55 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
     }
   }
 
+  int? _resolveValidatedCount() {
+    if (!_isCustomCount) return _selectedCount;
+    final validationError = validateQuantityInput(_customCountController.text);
+    if (validationError != null) {
+      setState(() => _customCountError = validationError);
+      return null;
+    }
+    final parsed = int.parse(_customCountController.text.trim());
+    setState(() {
+      _selectedCount = parsed;
+      _customCountError = null;
+    });
+    return parsed;
+  }
+
   Future<void> _generateNewQuiz() async {
     if (_isGenerating) return;
+    final targetCount = _resolveValidatedCount();
+    if (targetCount == null) return;
 
     setState(() {
       _isGenerating = true;
       _errorMessage = null;
+      _partialWarning = null;
     });
 
     try {
-      final questions = await widget.generateQuiz(
-        filePath: widget.filePath,
-        numQuestions: _selectedCount,
-        difficulty: _selectedDifficulty,
-      );
+      final List<QuizQuestion> questions;
+      int requestedCount = targetCount;
+      bool complete;
+
+      if (widget.generateQuiz != null) {
+        questions = await widget.generateQuiz!(
+          filePath: widget.filePath,
+          numQuestions: targetCount,
+          difficulty: _selectedDifficulty,
+        );
+        complete = questions.length >= targetCount;
+      } else {
+        final result = await AiQuizService.generateQuizWithMeta(
+          filePath: widget.filePath,
+          documentId: widget.documentId,
+          numQuestions: targetCount,
+          difficulty: _selectedDifficulty,
+        );
+        questions = result.questions;
+        requestedCount = result.requestedCount;
+        complete = result.complete;
+      }
 
       if (questions.isEmpty) {
         throw Exception('No quiz questions were generated. Please try again.');
@@ -103,6 +150,9 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
       setState(() {
         _questions = questions;
         _showSetup = false;
+        _partialWarning = !complete && questions.length < requestedCount
+            ? 'Generated ${questions.length} of $requestedCount requested questions. Showing all distinct verified questions.'
+            : null;
         _resetSessionState();
         _isGenerating = false;
       });
@@ -252,19 +302,19 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
     }
 
     if (_isGenerating) {
-      return const Center(
-        key: ValueKey('generating_quiz'),
+      return Center(
+        key: const ValueKey('generating_quiz'),
         child: Padding(
-          padding: EdgeInsets.all(32),
+          padding: const EdgeInsets.all(32),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(color: AppTheme.primary),
-              SizedBox(height: 20),
+              const CircularProgressIndicator(color: AppTheme.primary),
+              const SizedBox(height: 20),
               Text(
-                'Creating practice questions from your PDF...',
+                'Creating $_selectedCount practice ${_selectedCount == 1 ? 'question' : 'questions'} from your PDF...',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   color: AppTheme.textMain,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -413,43 +463,47 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
             }).toList(),
           ),
           const SizedBox(height: 20),
-          const Text(
-            'Questions',
-            style: TextStyle(
-              color: AppTheme.textMain,
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [5, 10].map((count) {
-              final selected = _selectedCount == count;
-              return ChoiceChip(
-                label: Text('$count Questions'),
-                selected: selected,
-                selectedColor: AppTheme.primary,
-                backgroundColor: AppTheme.surface,
-                side: BorderSide(
-                  color: selected ? AppTheme.primary : AppTheme.borderSubtle,
-                ),
-                labelStyle: TextStyle(
-                  color: selected ? Colors.white : AppTheme.textMuted,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-                ),
-                onSelected: (_) {
-                  setState(() => _selectedCount = count);
-                },
-              );
-            }).toList(),
+          LmQuantitySelector(
+            title: 'Questions',
+            unitSingular: 'Question',
+            unitPlural: 'Questions',
+            selectedCount: _selectedCount,
+            isCustomSelected: _isCustomCount,
+            customController: _customCountController,
+            customError: _customCountError,
+            enabled: !_isGenerating,
+            onPresetSelected: (count) {
+              setState(() {
+                _isCustomCount = false;
+                _selectedCount = count;
+                _customCountError = null;
+              });
+            },
+            onCustomSelected: () {
+              setState(() {
+                _isCustomCount = true;
+                if (_customCountController.text.trim().isEmpty) {
+                  _customCountController.text = _selectedCount.toString();
+                }
+                _customCountError =
+                    validateQuantityInput(_customCountController.text);
+              });
+            },
+            onCustomChanged: (value) {
+              final err = validateQuantityInput(value);
+              setState(() {
+                _customCountError = err;
+                if (err == null) {
+                  _selectedCount = int.parse(value.trim());
+                }
+              });
+            },
           ),
           const SizedBox(height: 28),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: _generateNewQuiz,
+              onPressed: _isGenerating ? null : _generateNewQuiz,
               icon: const Icon(Icons.auto_awesome),
               label: const Text('Generate Quiz'),
               style: ElevatedButton.styleFrom(
@@ -537,6 +591,37 @@ class _QuizPdfScreenState extends State<QuizPdfScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (_partialWarning != null)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.pastelAmber,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.pastelAmberBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.info_outline_rounded,
+                          color: AppTheme.warning,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _partialWarning!,
+                            style: const TextStyle(
+                              color: AppTheme.textMain,
+                              fontSize: 12,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (_errorMessage != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),

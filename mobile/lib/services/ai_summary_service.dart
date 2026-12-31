@@ -1,7 +1,9 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/constants/api_constants.dart';
@@ -27,10 +29,15 @@ class AiSummaryService {
   static Future<dynamic> _postPdf({
     required String path,
     required String filePath,
+    Map<String, String> fields = const {},
   }) async {
     final uri = Uri.parse('${ApiConstants.baseUrl}$path');
     final request = http.MultipartRequest('POST', uri);
 
+    if (kDebugMode) {
+      request.headers['X-User-Id'] = 'local_default';
+    }
+    request.fields.addAll(fields);
     request.files.add(
       await http.MultipartFile.fromPath(
         'file',
@@ -69,6 +76,10 @@ class AiSummaryService {
       throw Exception(
         'Request timed out while generating summary. Please try again.',
       );
+    } on SocketException catch (error) {
+      throw ApiConstants.connectionException(error);
+    } on http.ClientException catch (error) {
+      throw ApiConstants.connectionException(error);
     }
   }
 
@@ -87,10 +98,15 @@ class AiSummaryService {
 
   static Future<StudyCompanionResponseData> generateStudyCompanion({
     required String filePath,
+    String? documentId,
   }) async {
     final responseData = await _postPdf(
       path: '/study-companion',
       filePath: filePath,
+      fields: {
+        if (documentId != null && documentId.trim().isNotEmpty)
+          'document_id': documentId.trim(),
+      },
     );
     if (responseData is! Map || responseData['summary'] is! Map) {
       throw Exception('Invalid Study Companion response from server.');

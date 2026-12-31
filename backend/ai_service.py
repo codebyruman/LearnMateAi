@@ -1,11 +1,14 @@
-
 import json
+import logging
 import os
 import re
-from typing import Literal
+import time
+from typing import Callable, Literal, TypeVar
 
+import httpx
 from dotenv import load_dotenv
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel, Field, ValidationError
 
@@ -19,10 +22,62 @@ api_key = os.getenv("GEMINI_API_KEY")
 if not api_key:
     raise RuntimeError("GEMINI_API_KEY is missing from .env")
 
-# Create the Gemini client
-client = genai.Client(api_key=api_key)
+_GEMINI_HTTP_TIMEOUT_MS = 60000
+_TRANSIENT_HTTP_STATUS_CODES = {429, 500, 502, 503, 504}
+_MAX_GEMINI_RETRIES = 2
+
+# Create the Gemini client with explicit request timeout and no stale pooled keepalive sockets
+client = genai.Client(
+    api_key=api_key,
+    http_options=types.HttpOptions(
+        timeout=_GEMINI_HTTP_TIMEOUT_MS,
+        client_args={"limits": httpx.Limits(max_keepalive_connections=0)},
+    ),
+)
 
 MAX_PDF_CONTEXT_CHARS = 60000
+_T = TypeVar("_T")
+
+
+class GeminiRateLimitError(RuntimeError):
+    """Raised when Gemini quota or rate limits (HTTP 429) are exhausted."""
+
+
+def _is_rate_limit_error(error: Exception) -> bool:
+    if isinstance(error, genai_errors.APIError) and error.code == 429:
+        return True
+    message = str(error).lower()
+    return "429" in message or "resource_exhausted" in message or "quota" in message
+
+
+def _is_transient_gemini_error(error: Exception) -> bool:
+    if isinstance(error, genai_errors.APIError):
+        return error.code in _TRANSIENT_HTTP_STATUS_CODES
+    if isinstance(error, (httpx.TimeoutException, httpx.TransportError, TimeoutError, ConnectionError)):
+        return True
+    message = str(error).lower()
+    return any(code in message for code in ("429", "503", "504", "timed out", "timeout", "connection reset"))
+
+
+def retry_gemini_call(fn: Callable[[], _T], failure_prefix: str) -> _T:
+    """Execute a Gemini SDK call with bounded exponential backoff on transient failures."""
+    last_error: Exception | None = None
+    for attempt in range(_MAX_GEMINI_RETRIES + 1):
+        try:
+            return fn()
+        except Exception as error:
+            last_error = error
+            if attempt < _MAX_GEMINI_RETRIES and _is_transient_gemini_error(error):
+                time.sleep(0.8 * (2 ** attempt))
+                continue
+            break
+
+    assert last_error is not None
+    if _is_rate_limit_error(last_error):
+        raise GeminiRateLimitError(
+            f"{failure_prefix}: rate limit exceeded. Please wait briefly and try again."
+        ) from last_error
+    raise RuntimeError(f"{failure_prefix}: {last_error}") from last_error
 
 
 def _prepare_pdf_context(pdf_text: str) -> str:
@@ -42,32 +97,30 @@ def _call_gemini(
     prompt: str,
     failure_prefix: str,
     response_mime_type: str | None = None,
+    max_output_tokens: int | None = None,
 ) -> str:
     """Invoke Gemini model and return non-empty text or raise RuntimeError."""
-    try:
-        config_kwargs = {
-            "thinking_config": types.ThinkingConfig(
-                thinking_level="low"
-            )
-        }
-        if response_mime_type:
-            config_kwargs["response_mime_type"] = response_mime_type
+    config_kwargs: dict = {
+        "thinking_config": types.ThinkingConfig(
+            thinking_level="low"
+        )
+    }
+    if response_mime_type:
+        config_kwargs["response_mime_type"] = response_mime_type
+    if max_output_tokens is not None:
+        config_kwargs["max_output_tokens"] = max_output_tokens
 
+    def _invoke() -> str:
         response = client.models.generate_content(
             model="gemini-3.1-flash-lite",
             contents=prompt,
             config=types.GenerateContentConfig(**config_kwargs),
         )
-
         if not response.text:
             raise RuntimeError("Gemini returned an empty response.")
-
         return response.text
 
-    except Exception as error:
-        raise RuntimeError(
-            f"{failure_prefix}: {error}"
-        ) from error
+    return retry_gemini_call(_invoke, failure_prefix)
 
 
 def generate_pdf_summary(pdf_text: str) -> str:
@@ -167,6 +220,26 @@ def _parse_json_payload(raw_text: str) -> object:
     return json.loads(cleaned)
 
 
+MIN_GENERATION_COUNT = 1
+MAX_GENERATION_COUNT = 50
+_MAX_ITEMS_PER_CALL = 25
+_MAX_GENERATION_ATTEMPTS = 4
+
+
+def _normalize_dedup_key(text: str) -> str:
+    return " ".join(text.strip().lower().split())
+
+
+def _validate_requested_count(count: int, label: str) -> int:
+    if not isinstance(count, int) or isinstance(count, bool):
+        raise ValueError(f"{label} must be a whole number.")
+    if count < MIN_GENERATION_COUNT or count > MAX_GENERATION_COUNT:
+        raise ValueError(
+            f"{label} must be between {MIN_GENERATION_COUNT} and {MAX_GENERATION_COUNT}."
+        )
+    return count
+
+
 def generate_pdf_quiz(
     pdf_text: str,
     num_questions: int = 5,
@@ -174,75 +247,140 @@ def generate_pdf_quiz(
 ) -> list[dict]:
     """
     Generate multiple-choice quiz questions grounded strictly in PDF text.
+    Supports dynamic counts from 1 to 50 with deduplication and bounded top-up recovery.
     """
     context_text = _prepare_pdf_context(pdf_text)
-    count = max(3, min(15, num_questions))
+    target_count = _validate_requested_count(num_questions, "num_questions")
     normalized_difficulty = difficulty.strip().lower()
     if normalized_difficulty not in {"easy", "medium", "hard"}:
         normalized_difficulty = "medium"
 
-    prompt = f"""
+    collected: list[dict] = []
+    seen_questions: set[str] = set()
+    last_parse_error: str | None = None
+
+    for attempt in range(_MAX_GENERATION_ATTEMPTS):
+        remaining = target_count - len(collected)
+        if remaining <= 0:
+            break
+
+        batch_size = min(remaining, _MAX_ITEMS_PER_CALL)
+        exclusion_block = ""
+        if collected:
+            existing_titles = "\n".join(
+                f"- {item['question']}" for item in collected[-40:]
+            )
+            exclusion_block = (
+                "\nDO NOT repeat, paraphrase, or overlap with any of these "
+                "already generated questions:\n"
+                f"{existing_titles}\n"
+            )
+
+        prompt = f"""
 You are LearnMate AI, an academic assessment generator.
 
-Create exactly {count} multiple-choice quiz questions of "{normalized_difficulty}" difficulty
+Create EXACTLY {batch_size} distinct multiple-choice quiz questions of "{normalized_difficulty}" difficulty
 based ONLY on the PDF content below.
+{exclusion_block}
+Requirements:
+- Return exactly {batch_size} items in the "questions" array.
+- Every question must test a distinct concept or detail from the PDF.
+- Every item must have exactly 4 distinct non-empty answer choices in "options".
+- "correct_index" must be an integer 0, 1, 2, or 3 matching the right option.
+- "explanation" must cite the concept from the PDF.
 
-Return valid JSON as an object with a "questions" array. Each item must have:
-- "id": string (e.g., "q1")
-- "question": clear question text
-- "options": array of exactly 4 distinct answer choices
-- "correct_index": integer from 0 to 3 indicating the right option
-- "explanation": concise explanation citing the concept from the PDF
+Return valid JSON as an object with a "questions" array:
+{{
+  "questions": [
+    {{
+      "id": "q1",
+      "question": "Clear distinct question?",
+      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "correct_index": 0,
+      "explanation": "Concise explanation grounded in the PDF."
+    }}
+  ]
+}}
 
 PDF CONTENT:
 {context_text}
 """
+        raw = _call_gemini(
+            prompt,
+            "Gemini quiz generation failed",
+            response_mime_type="application/json",
+            max_output_tokens=8192,
+        )
 
-    raw = _call_gemini(
-        prompt,
-        "Gemini quiz generation failed",
-        response_mime_type="application/json",
-    )
+        try:
+            payload = _parse_json_payload(raw)
+        except json.JSONDecodeError as error:
+            last_parse_error = f"AI returned invalid quiz JSON: {error}"
+            if attempt == 0 and not collected:
+                continue
+            break
 
-    try:
-        payload = _parse_json_payload(raw)
-    except json.JSONDecodeError as error:
-        raise RuntimeError("AI returned invalid quiz JSON.") from error
+        items = payload.get("questions") if isinstance(payload, dict) else payload
+        if not isinstance(items, list):
+            last_parse_error = "AI quiz response did not contain a questions list."
+            if attempt == 0 and not collected:
+                continue
+            break
 
-    items = payload.get("questions") if isinstance(payload, dict) else payload
-    if not isinstance(items, list):
-        raise RuntimeError("AI quiz response did not contain a questions list.")
+        added_this_round = 0
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            question = str(item.get("question", "")).strip()
+            options = item.get("options")
+            correct_index = item.get("correct_index")
+            explanation = str(item.get("explanation", "")).strip()
 
-    validated = []
-    for idx, item in enumerate(items, start=1):
-        if not isinstance(item, dict):
-            continue
-        question = str(item.get("question", "")).strip()
-        options = item.get("options")
-        correct_index = item.get("correct_index")
-        explanation = str(item.get("explanation", "")).strip()
+            if (
+                not question
+                or not isinstance(options, list)
+                or len(options) != 4
+                or isinstance(correct_index, bool)
+                or not isinstance(correct_index, int)
+                or not (0 <= correct_index < 4)
+            ):
+                continue
 
-        if (
-            question
-            and isinstance(options, list)
-            and len(options) == 4
-            and isinstance(correct_index, int)
-            and 0 <= correct_index < 4
-        ):
-            validated.append(
+            cleaned_options = [str(opt).strip() for opt in options]
+            if any(not opt for opt in cleaned_options):
+                continue
+            if len({_normalize_dedup_key(opt) for opt in cleaned_options}) < 4:
+                continue
+
+            dedup_key = _normalize_dedup_key(question)
+            if dedup_key in seen_questions:
+                continue
+
+            seen_questions.add(dedup_key)
+            next_idx = len(collected) + 1
+            collected.append(
                 {
-                    "id": str(item.get("id") or f"q{idx}"),
+                    "id": f"q{next_idx}",
                     "question": question,
-                    "options": [str(opt).strip() for opt in options],
+                    "options": cleaned_options,
                     "correct_index": correct_index,
                     "explanation": explanation or "Review this section in the PDF.",
                 }
             )
+            added_this_round += 1
+            if len(collected) >= target_count:
+                break
 
-    if not validated:
-        raise RuntimeError("No valid quiz questions could be parsed from AI output.")
+        if added_this_round == 0 and collected:
+            break
 
-    return validated
+    if not collected:
+        raise RuntimeError(
+            last_parse_error
+            or "No valid quiz questions could be parsed from AI output."
+        )
+
+    return collected
 
 
 def generate_pdf_flashcards(
@@ -251,58 +389,114 @@ def generate_pdf_flashcards(
 ) -> list[dict]:
     """
     Generate front/back revision flashcards grounded strictly in PDF text.
+    Supports dynamic counts from 1 to 50 with deduplication and bounded top-up recovery.
     """
     context_text = _prepare_pdf_context(pdf_text)
-    card_count = max(3, min(20, count))
+    target_count = _validate_requested_count(count, "count")
 
-    prompt = f"""
+    collected: list[dict] = []
+    seen_fronts: set[str] = set()
+    last_parse_error: str | None = None
+
+    for attempt in range(_MAX_GENERATION_ATTEMPTS):
+        remaining = target_count - len(collected)
+        if remaining <= 0:
+            break
+
+        batch_size = min(remaining, _MAX_ITEMS_PER_CALL)
+        exclusion_block = ""
+        if collected:
+            existing_fronts = "\n".join(
+                f"- {item['front']}" for item in collected[-40:]
+            )
+            exclusion_block = (
+                "\nDO NOT repeat, paraphrase, or duplicate any of these "
+                "already generated flashcards:\n"
+                f"{existing_fronts}\n"
+            )
+
+        prompt = f"""
 You are LearnMate AI, a study flashcard creator for active recall.
 
-Create exactly {card_count} high-yield flashcards based ONLY on the PDF content below.
+Create EXACTLY {batch_size} distinct high-yield flashcards based ONLY on the PDF content below.
+{exclusion_block}
+Requirements:
+- Return exactly {batch_size} items in the "flashcards" array.
+- Each flashcard must cover a distinct concept, term, or mechanism from the PDF.
+- "front": concise question, term, or prompt (1-2 sentences max).
+- "back": clear, memorable answer or explanation grounded in the PDF.
 
-Return valid JSON as an object with a "flashcards" array. Each item must have:
-- "id": string (e.g., "fc1")
-- "front": concise question, term, or prompt (1-2 sentences max)
-- "back": clear, memorable answer or explanation grounded in the PDF
+Return valid JSON as an object with a "flashcards" array:
+{{
+  "flashcards": [
+    {{
+      "id": "fc1",
+      "front": "Concise distinct prompt?",
+      "back": "Clear answer grounded in the PDF."
+    }}
+  ]
+}}
 
 PDF CONTENT:
 {context_text}
 """
+        raw = _call_gemini(
+            prompt,
+            "Gemini flashcard generation failed",
+            response_mime_type="application/json",
+            max_output_tokens=8192,
+        )
 
-    raw = _call_gemini(
-        prompt,
-        "Gemini flashcard generation failed",
-        response_mime_type="application/json",
-    )
+        try:
+            payload = _parse_json_payload(raw)
+        except json.JSONDecodeError as error:
+            last_parse_error = f"AI returned invalid flashcards JSON: {error}"
+            if attempt == 0 and not collected:
+                continue
+            break
 
-    try:
-        payload = _parse_json_payload(raw)
-    except json.JSONDecodeError as error:
-        raise RuntimeError("AI returned invalid flashcards JSON.") from error
+        items = payload.get("flashcards") if isinstance(payload, dict) else payload
+        if not isinstance(items, list):
+            last_parse_error = "AI response did not contain a flashcards list."
+            if attempt == 0 and not collected:
+                continue
+            break
 
-    items = payload.get("flashcards") if isinstance(payload, dict) else payload
-    if not isinstance(items, list):
-        raise RuntimeError("AI response did not contain a flashcards list.")
+        added_this_round = 0
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            front = str(item.get("front", "")).strip()
+            back = str(item.get("back", "")).strip()
+            if not front or not back:
+                continue
 
-    validated = []
-    for idx, item in enumerate(items, start=1):
-        if not isinstance(item, dict):
-            continue
-        front = str(item.get("front", "")).strip()
-        back = str(item.get("back", "")).strip()
-        if front and back:
-            validated.append(
+            dedup_key = _normalize_dedup_key(front)
+            if dedup_key in seen_fronts or dedup_key == _normalize_dedup_key(back):
+                continue
+
+            seen_fronts.add(dedup_key)
+            next_idx = len(collected) + 1
+            collected.append(
                 {
-                    "id": str(item.get("id") or f"fc{idx}"),
+                    "id": f"fc{next_idx}",
                     "front": front,
                     "back": back,
                 }
             )
+            added_this_round += 1
+            if len(collected) >= target_count:
+                break
 
-    if not validated:
-        raise RuntimeError("No valid flashcards could be parsed from AI output.")
+        if added_this_round == 0 and collected:
+            break
 
-    return validated
+    if not collected:
+        raise RuntimeError(
+            last_parse_error or "No valid flashcards could be parsed from AI output."
+        )
+
+    return collected
 
 
 GEMINI_MODEL_NAME = "gemini-3.1-flash-lite"
@@ -324,6 +518,7 @@ class LearningTopicItem(BaseModel):
     description: str
     search_query: str
     level: Literal["Beginner", "Intermediate", "Advanced"] = "Intermediate"
+    page_numbers: list[int] = Field(default_factory=list)
 
 
 class StudyCompanionSummary(BaseModel):
@@ -629,3 +824,124 @@ Strict rules:
         )
     except ValidationError as error:
         raise RuntimeError(f"AI Study Companion validation failed: {error}") from error
+
+
+def format_chat_history(history: list[dict[str, str]] | None, limit: int = 8) -> str:
+    """Format recent user/assistant turns into a concise prompt block."""
+    history_lines = []
+    for item in (history or [])[-limit:]:
+        role = "Student" if item.get("role") == "user" else "Tutor"
+        text = str(item.get("text", "")).strip()
+        if text:
+            history_lines.append(f"{role}: {text}")
+    return "\n".join(history_lines) if history_lines else "None"
+
+
+def generate_grounded_rag_answer(
+    question: str,
+    retrieved_chunks: list[dict],
+    history: list[dict[str, str]] | None = None,
+) -> dict:
+    """
+    Generate an answer strictly grounded in retrieved PDF chunks.
+    Returns {"grounded": bool, "answer": str}.
+    """
+    cleaned_question = question.strip()
+    if not cleaned_question:
+        raise ValueError("Question cannot be empty.")
+
+    if not retrieved_chunks:
+        return {
+            "grounded": False,
+            "answer": (
+                "The uploaded PDF does not appear to contain relevant information "
+                "to answer this question."
+            ),
+        }
+
+    context_blocks = []
+    for chunk in retrieved_chunks:
+        page_num = chunk.get("page_number", "?")
+        chunk_idx = chunk.get("chunk_index", 0)
+        text = str(chunk.get("text", "")).strip()
+        if text:
+            context_blocks.append(f"[Source: Page {page_num}, Chunk {chunk_idx}]\n{text}")
+
+    if not context_blocks:
+        return {
+            "grounded": False,
+            "answer": (
+                "The uploaded PDF does not appear to contain relevant information "
+                "to answer this question."
+            ),
+        }
+
+    history_block = format_chat_history(history)
+    excerpts_text = "\n\n".join(context_blocks)
+
+    prompt = f"""
+You are LearnMate AI, a strict document-grounded personal study tutor.
+
+Answer the student's question using ONLY the retrieved PDF excerpts below.
+Do NOT use outside knowledge to fill in missing facts.
+
+Return ONE valid JSON object:
+{{
+  "grounded": true,
+  "answer": "Clear student-friendly explanation citing page numbers like (Page 3)."
+}}
+
+Rules:
+- If the retrieved excerpts contain sufficient evidence to answer the question, set "grounded": true and write a clear, accurate explanation citing the relevant page numbers (e.g., Page 2).
+- If the retrieved excerpts do NOT contain the answer or only mention unrelated terms, set "grounded": false and explain clearly that the uploaded PDF does not cover this question.
+
+RECENT CONVERSATION:
+{history_block}
+
+STUDENT QUESTION:
+{cleaned_question}
+
+RETRIEVED PDF EXCERPTS:
+{excerpts_text}
+"""
+
+    raw = _call_gemini(
+        prompt,
+        "Gemini RAG answer generation failed",
+        response_mime_type="application/json",
+        max_output_tokens=2048,
+    )
+
+    try:
+        payload = _parse_json_payload(raw)
+        if (
+            isinstance(payload, dict)
+            and isinstance(payload.get("answer"), str)
+            and isinstance(payload.get("grounded"), bool)
+        ):
+            answer_text = payload["answer"].strip()
+            if not answer_text:
+                raise ValueError("Empty RAG answer")
+            return {
+                "grounded": payload["grounded"],
+                "answer": answer_text,
+            }
+        logging.getLogger(__name__).warning(
+            "Gemini RAG returned unexpected JSON structure (keys=%s); falling back to ungrounded.",
+            list(payload.keys()) if isinstance(payload, dict) else type(payload).__name__,
+        )
+    except (json.JSONDecodeError, ValueError) as error:
+        logging.getLogger(__name__).warning(
+            "Gemini RAG returned malformed JSON (%s, raw_len=%d); falling back to ungrounded.",
+            type(error).__name__,
+            len(raw),
+        )
+
+    return {
+        "grounded": False,
+        "answer": (
+            "I could not verify a grounded answer from the retrieved PDF excerpts. "
+            "Please try rephrasing your question."
+        ),
+    }
+

@@ -271,6 +271,176 @@ class BackendApiTests(unittest.TestCase):
         mock_extract.assert_called_once()
         mock_sum.assert_called_once()
 
+    def test_quiz_and_flashcards_reject_all_invalid_quantities(self) -> None:
+        invalid_values = ["", "   ", "0", "-4", "5.5", "51", "abc"]
+        for raw in invalid_values:
+            quiz_res = self.client.post(
+                "/quiz-pdf",
+                files={"file": ("os.pdf", b"%PDF-1.4", "application/pdf")},
+                data={"num_questions": raw, "difficulty": "medium"},
+            )
+            expected = (400, 422) if raw == "" else (400,)
+            self.assertIn(quiz_res.status_code, expected, f"Expected client rejection for quiz num_questions={raw!r}")
+
+            fc_res = self.client.post(
+                "/flashcards-pdf",
+                files={"file": ("os.pdf", b"%PDF-1.4", "application/pdf")},
+                data={"count": raw},
+            )
+            self.assertIn(fc_res.status_code, expected, f"Expected client rejection for flashcard count={raw!r}")
+
+    def test_dynamic_quiz_generation_quantities_dedup_and_incomplete_recovery(self) -> None:
+        def make_quiz_payload(start_idx: int, count: int, with_duplicate: bool = False) -> str:
+            questions = []
+            if with_duplicate:
+                questions.append(
+                    {
+                        "id": "dup",
+                        "question": f"Concept Question {start_idx}?",
+                        "options": ["Alpha", "Beta", "Gamma", "Delta"],
+                        "correct_index": 0,
+                        "explanation": "Grounded explanation.",
+                    }
+                )
+            for offset in range(count):
+                num = start_idx + offset
+                questions.append(
+                    {
+                        "id": f"q_{num}",
+                        "question": f"Concept Question {num}?",
+                        "options": [
+                            f"Choice A {num}",
+                            f"Choice B {num}",
+                            f"Choice C {num}",
+                            f"Choice D {num}",
+                        ],
+                        "correct_index": num % 4,
+                        "explanation": f"Explanation {num} from PDF.",
+                    }
+                )
+            return json.dumps({"questions": questions})
+
+        # Quantities 1, 5, 10, 20 in single batch & 50 across bounded batches
+        for target in (1, 5, 10, 20, 50):
+            counter = {"offset": 1}
+
+            def fake_gemini(prompt: str, *args, **kwargs) -> str:
+                import re
+                match = re.search(r"Create EXACTLY (\d+) distinct", prompt)
+                batch = int(match.group(1)) if match else target
+                payload = make_quiz_payload(
+                    counter["offset"],
+                    batch,
+                    with_duplicate=(target == 5),
+                )
+                counter["offset"] += batch
+                return payload
+
+            with patch("ai_service._call_gemini", side_effect=fake_gemini):
+                with patch("main.extract_pdf_text", return_value="--- Page 1 ---\nRich study notes"):
+                    response = self.client.post(
+                        "/quiz-pdf",
+                        files={"file": ("study.pdf", b"%PDF-1.4 content", "application/pdf")},
+                        data={"num_questions": str(target), "difficulty": "hard"},
+                    )
+
+            self.assertEqual(response.status_code, 200)
+            body = response.json()
+            self.assertEqual(body["requested_count"], target)
+            self.assertEqual(body["generated_count"], target)
+            self.assertTrue(body["complete"])
+            self.assertEqual(len(body["questions"]), target)
+            unique_q = {q["question"].lower() for q in body["questions"]}
+            self.assertEqual(len(unique_q), target)
+
+        # Incomplete recovery: returns partial verified items without fabricating/duplicating
+        incomplete_payload = make_quiz_payload(1, 3)
+        with patch("ai_service._call_gemini", side_effect=[incomplete_payload, incomplete_payload]):
+            with patch("main.extract_pdf_text", return_value="--- Page 1 ---\nShort PDF"):
+                partial_res = self.client.post(
+                    "/quiz-pdf",
+                    files={"file": ("short.pdf", b"%PDF-1.4 content", "application/pdf")},
+                    data={"num_questions": "10", "difficulty": "medium"},
+                )
+
+        self.assertEqual(partial_res.status_code, 200)
+        partial_body = partial_res.json()
+        self.assertEqual(partial_body["requested_count"], 10)
+        self.assertEqual(partial_body["generated_count"], 3)
+        self.assertFalse(partial_body["complete"])
+        self.assertEqual(len(partial_body["questions"]), 3)
+
+    def test_dynamic_flashcard_generation_quantities_dedup_and_incomplete_recovery(self) -> None:
+        def make_flashcards_payload(start_idx: int, count: int, with_duplicate: bool = False) -> str:
+            cards = []
+            if with_duplicate:
+                cards.append(
+                    {
+                        "id": "dup",
+                        "front": f"Term {start_idx}",
+                        "back": f"Definition {start_idx} from PDF.",
+                    }
+                )
+            for offset in range(count):
+                num = start_idx + offset
+                cards.append(
+                    {
+                        "id": f"fc_{num}",
+                        "front": f"Term {num}",
+                        "back": f"Definition {num} from PDF.",
+                    }
+                )
+            return json.dumps({"flashcards": cards})
+
+        for target in (1, 5, 10, 20, 50):
+            counter = {"offset": 1}
+
+            def fake_gemini(prompt: str, *args, **kwargs) -> str:
+                import re
+                match = re.search(r"Create EXACTLY (\d+) distinct", prompt)
+                batch = int(match.group(1)) if match else target
+                payload = make_flashcards_payload(
+                    counter["offset"],
+                    batch,
+                    with_duplicate=(target == 10),
+                )
+                counter["offset"] += batch
+                return payload
+
+            with patch("ai_service._call_gemini", side_effect=fake_gemini):
+                with patch("main.extract_pdf_text", return_value="--- Page 1 ---\nDetailed guide"):
+                    response = self.client.post(
+                        "/flashcards-pdf",
+                        files={"file": ("cards.pdf", b"%PDF-1.4 content", "application/pdf")},
+                        data={"count": str(target)},
+                    )
+
+            self.assertEqual(response.status_code, 200)
+            body = response.json()
+            self.assertEqual(body["requested_count"], target)
+            self.assertEqual(body["generated_count"], target)
+            self.assertTrue(body["complete"])
+            self.assertEqual(len(body["flashcards"]), target)
+            unique_fronts = {c["front"].lower() for c in body["flashcards"]}
+            self.assertEqual(len(unique_fronts), target)
+
+        # Incomplete recovery: returns partial verified items without fabricating/duplicating
+        incomplete_cards = make_flashcards_payload(1, 2)
+        with patch("ai_service._call_gemini", side_effect=[incomplete_cards, incomplete_cards]):
+            with patch("main.extract_pdf_text", return_value="--- Page 1 ---\nShort PDF"):
+                partial_res = self.client.post(
+                    "/flashcards-pdf",
+                    files={"file": ("short.pdf", b"%PDF-1.4 content", "application/pdf")},
+                    data={"count": "8"},
+                )
+
+        self.assertEqual(partial_res.status_code, 200)
+        partial_body = partial_res.json()
+        self.assertEqual(partial_body["requested_count"], 8)
+        self.assertEqual(partial_body["generated_count"], 2)
+        self.assertFalse(partial_body["complete"])
+        self.assertEqual(len(partial_body["flashcards"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

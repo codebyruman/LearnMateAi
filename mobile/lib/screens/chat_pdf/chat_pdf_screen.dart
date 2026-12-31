@@ -8,6 +8,8 @@ import '../../models/chat_message.dart';
 import '../../services/ai_chat_service.dart';
 import '../../services/chat_storage_service.dart';
 import '../../services/study_history_service.dart';
+import '../../widgets/lm_components.dart';
+import '../pdf_preview/pdf_preview_screen.dart';
 
 typedef PdfQuestionAsker = Future<String> Function({
   required String filePath,
@@ -15,19 +17,49 @@ typedef PdfQuestionAsker = Future<String> Function({
   List<ChatMessage> history,
 });
 
-/// Dedicated interactive Q&A screen grounded in a single PDF document.
+typedef RagStatusChecker = Future<RagIndexStatus> Function(String documentId);
+
+typedef RagDocumentIndexer = Future<RagIndexResult> Function({
+  required String documentId,
+  required String filePath,
+  bool forceReindex,
+});
+
+typedef RagQuestionAsker = Future<RagAnswerResult> Function({
+  required String documentId,
+  required String filePath,
+  required String question,
+  List<ChatMessage> history,
+});
+
+enum _RagIndexState {
+  checking,
+  indexing,
+  ready,
+  failed,
+}
+
+/// Dedicated interactive Q&A screen grounded in a single PDF document via RAG.
 class ChatPdfScreen extends StatefulWidget {
   final String documentId;
   final String filePath;
   final String fileName;
-  final PdfQuestionAsker askQuestion;
+  final PdfQuestionAsker? askQuestion;
+  final RagStatusChecker? checkIndexStatus;
+  final RagDocumentIndexer? indexDocument;
+  final RagQuestionAsker? askRag;
+  final ValueChanged<int>? onJumpToPage;
 
   const ChatPdfScreen({
     super.key,
     required this.documentId,
     required this.filePath,
     required this.fileName,
-    this.askQuestion = AiChatService.askPdfQuestion,
+    this.askQuestion,
+    this.checkIndexStatus,
+    this.indexDocument,
+    this.askRag,
+    this.onJumpToPage,
   });
 
   @override
@@ -46,18 +78,50 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
   String? _lastError;
   String? _failedQuestion;
 
+  _RagIndexState _indexState = _RagIndexState.checking;
+  int _indexedChunks = 0;
+  bool _wasCachedIndex = false;
+  String? _indexError;
+
   static const List<String> _suggestedPrompts = [
     'Summarize the core concepts in simple terms',
     'What are the most important exam topics here?',
     'Explain key definitions and examples',
   ];
 
+  bool get _usesRagPipeline => widget.askQuestion == null;
+
   @override
   void initState() {
     super.initState();
     _inputController.addListener(_onInputChanged);
     _scrollController.addListener(_onScrollChanged);
+    _initializeForDocument();
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatPdfScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.documentId != widget.documentId ||
+        oldWidget.filePath != widget.filePath) {
+      _messages = [];
+      _lastError = null;
+      _failedQuestion = null;
+      _indexError = null;
+      _indexedChunks = 0;
+      _wasCachedIndex = false;
+      _isLoadingHistory = true;
+      _initializeForDocument();
+    }
+  }
+
+  void _initializeForDocument() {
     _loadHistory();
+    if (_usesRagPipeline) {
+      _ensureIndexed();
+    } else {
+      _indexState = _RagIndexState.ready;
+    }
   }
 
   @override
@@ -87,21 +151,88 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
   }
 
   Future<void> _loadHistory() async {
+    final targetDocId = widget.documentId;
     try {
-      final saved = await ChatStorageService.getMessages(widget.documentId);
-      if (!mounted) return;
+      final saved = await ChatStorageService.getMessages(targetDocId);
+      if (!mounted || widget.documentId != targetDocId) return;
       setState(() {
         _messages = saved;
         _isLoadingHistory = false;
       });
       _scrollToBottom();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || widget.documentId != targetDocId) return;
       setState(() {
         _isLoadingHistory = false;
         _lastError = _formatError(error);
       });
     }
+  }
+
+  Future<bool> _ensureIndexed({bool forceReindex = false}) async {
+    final targetDocId = widget.documentId;
+    if (mounted) {
+      setState(() {
+        _indexState =
+            forceReindex ? _RagIndexState.indexing : _RagIndexState.checking;
+        _indexError = null;
+      });
+    }
+
+    try {
+      if (!forceReindex) {
+        final status = await (widget.checkIndexStatus ??
+            AiChatService.getDocumentStatus)(targetDocId);
+        if (!mounted || widget.documentId != targetDocId) return false;
+
+        if (status.indexed && status.compatible) {
+          setState(() {
+            _indexState = _RagIndexState.ready;
+            _indexedChunks = status.chunkCount;
+            _wasCachedIndex = true;
+            _indexError = null;
+          });
+          return true;
+        }
+
+        if (mounted) {
+          setState(() => _indexState = _RagIndexState.indexing);
+        }
+        return await _runIndex(
+          targetDocId: targetDocId,
+          forceReindex: status.indexed && !status.compatible,
+        );
+      }
+
+      return await _runIndex(targetDocId: targetDocId, forceReindex: true);
+    } catch (error) {
+      if (!mounted || widget.documentId != targetDocId) return false;
+      setState(() {
+        _indexState = _RagIndexState.failed;
+        _indexError = _formatError(error);
+      });
+      return false;
+    }
+  }
+
+  Future<bool> _runIndex({
+    required String targetDocId,
+    required bool forceReindex,
+  }) async {
+    final res = await (widget.indexDocument ?? AiChatService.indexDocument)(
+      documentId: targetDocId,
+      filePath: widget.filePath,
+      forceReindex: forceReindex,
+    );
+    if (!mounted || widget.documentId != targetDocId) return false;
+
+    setState(() {
+      _indexState = _RagIndexState.ready;
+      _indexedChunks = res.chunkCount;
+      _wasCachedIndex = res.alreadyIndexed;
+      _indexError = null;
+    });
+    return true;
   }
 
   Future<void> _sendQuestion([String? overrideQuestion]) async {
@@ -112,6 +243,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
       _inputController.clear();
     }
 
+    final targetDocId = widget.documentId;
     final isRetry = _failedQuestion == question &&
         _messages.isNotEmpty &&
         _messages.last.isUser &&
@@ -123,7 +255,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
 
     final userMessage = ChatMessage(
       id: 'user_${DateTime.now().microsecondsSinceEpoch}',
-      documentId: widget.documentId,
+      documentId: targetDocId,
       role: 'user',
       text: question,
       createdAt: DateTime.now().toUtc(),
@@ -138,46 +270,93 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
       _failedQuestion = null;
     });
 
-    await ChatStorageService.saveMessages(widget.documentId, _messages);
+    await ChatStorageService.saveMessages(targetDocId, _messages);
     _scrollToBottom();
 
     try {
-      final answer = await widget.askQuestion(
-        filePath: widget.filePath,
-        question: question,
-        history: priorHistory,
-      );
+      if (_usesRagPipeline && _indexState != _RagIndexState.ready) {
+        final indexedOk = await _ensureIndexed();
+        if (!indexedOk) {
+          throw Exception(
+            _indexError ?? 'Document must be indexed before asking questions.',
+          );
+        }
+      }
+
+      final RagAnswerResult result;
+      if (widget.askQuestion != null) {
+        final legacyAnswer = await widget.askQuestion!(
+          filePath: widget.filePath,
+          question: question,
+          history: priorHistory,
+        );
+        result = RagAnswerResult(
+          answer: legacyAnswer.trim(),
+          grounded: true,
+        );
+      } else {
+        result = await (widget.askRag ?? AiChatService.askWithRag)(
+          documentId: targetDocId,
+          filePath: widget.filePath,
+          question: question,
+          history: priorHistory,
+        );
+      }
+
+      if (!mounted || widget.documentId != targetDocId) return;
 
       final assistantMessage = ChatMessage(
         id: 'ai_${DateTime.now().microsecondsSinceEpoch}',
-        documentId: widget.documentId,
+        documentId: targetDocId,
         role: 'assistant',
-        text: answer.trim(),
+        text: result.answer.trim(),
+        grounded: result.grounded,
+        sources: result.grounded ? result.sources : const [],
         createdAt: DateTime.now().toUtc(),
       );
 
-      if (!mounted) return;
       setState(() {
         _messages = [..._messages, assistantMessage];
         _isSending = false;
       });
 
-      await ChatStorageService.saveMessages(widget.documentId, _messages);
+      await ChatStorageService.saveMessages(targetDocId, _messages);
       await StudyHistoryService.logActivity(
-        documentId: widget.documentId,
+        documentId: targetDocId,
         documentTitle: widget.fileName,
         activityType: 'chat',
         detail: question,
       );
       _scrollToBottom();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || widget.documentId != targetDocId) return;
       setState(() {
         _isSending = false;
         _lastError = _formatError(error);
         _failedQuestion = question;
       });
     }
+  }
+
+  void _openCitationPage(RagSourceReference source) {
+    final targetPage = source.pageNumber < 1 ? 1 : source.pageNumber;
+    if (widget.onJumpToPage != null) {
+      Navigator.pop(context);
+      widget.onJumpToPage!(targetPage);
+      return;
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PdfPreviewScreen(
+          filePath: widget.filePath,
+          fileName: widget.fileName,
+          documentId: widget.documentId,
+          initialPage: targetPage,
+        ),
+      ),
+    );
   }
 
   Future<void> _openQuickPromptsSheet() async {
@@ -352,6 +531,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            if (_usesRagPipeline) _buildIndexStatusBar(),
             Expanded(
               child: Stack(
                 children: [
@@ -382,6 +562,127 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
         ),
       ),
     );
+  }
+
+  Widget _buildIndexStatusBar() {
+    switch (_indexState) {
+      case _RagIndexState.checking:
+      case _RagIndexState.indexing:
+        final label = _indexState == _RagIndexState.checking
+            ? 'Checking PDF search index...'
+            : 'Indexing PDF for semantic Q&A...';
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: const BoxDecoration(
+            color: AppTheme.surface,
+            border: Border(bottom: BorderSide(color: AppTheme.border)),
+          ),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppTheme.primary,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case _RagIndexState.ready:
+        final chunkWord = _indexedChunks == 1 ? 'chunk' : 'chunks';
+        final prefix = _wasCachedIndex ? 'Indexed (cached)' : 'Indexed';
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          decoration: const BoxDecoration(
+            color: AppTheme.surface,
+            border: Border(bottom: BorderSide(color: AppTheme.border)),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.verified_rounded,
+                size: 15,
+                color: AppTheme.success,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '$prefix · $_indexedChunks $chunkWord ready',
+                  style: const TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed:
+                    _isSending ? null : () => _ensureIndexed(forceReindex: true),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Re-index',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case _RagIndexState.failed:
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppTheme.danger.withValues(alpha: 0.08),
+            border: const Border(bottom: BorderSide(color: AppTheme.border)),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.cloud_off_rounded,
+                size: 16,
+                color: AppTheme.danger,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _indexError ?? 'PDF indexing failed.',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppTheme.danger,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: _isSending ? null : () => _ensureIndexed(),
+                child: const Text('Retry Index'),
+              ),
+            ],
+          ),
+        );
+    }
   }
 
   Widget _buildMessagesArea() {
@@ -426,7 +727,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
             ),
             const SizedBox(height: 10),
             const Text(
-              'Your AI tutor answers strictly from the contents of this document.',
+              'Your AI tutor retrieves matching passages and cites exact PDF pages.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: AppTheme.textMuted,
@@ -480,7 +781,10 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
         if (_isSending && index == _messages.length) {
           return _buildThinkingBubble();
         }
-        return _ChatBubble(message: _messages[index]);
+        return _ChatBubble(
+          message: _messages[index],
+          onTapSource: _openCitationPage,
+        );
       },
     );
   }
@@ -509,7 +813,7 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
             ),
             SizedBox(width: 12),
             Text(
-              'Analyzing PDF & thinking...',
+              'Searching PDF & generating grounded answer...',
               style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
             ),
           ],
@@ -615,8 +919,12 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
 
 class _ChatBubble extends StatefulWidget {
   final ChatMessage message;
+  final ValueChanged<RagSourceReference> onTapSource;
 
-  const _ChatBubble({required this.message});
+  const _ChatBubble({
+    required this.message,
+    required this.onTapSource,
+  });
 
   @override
   State<_ChatBubble> createState() => _ChatBubbleState();
@@ -654,6 +962,8 @@ class _ChatBubbleState extends State<_ChatBubble> {
   @override
   Widget build(BuildContext context) {
     final isUser = widget.message.isUser;
+    final isUngrounded = !isUser && !widget.message.grounded;
+    final sources = widget.message.sources;
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
@@ -665,10 +975,18 @@ class _ChatBubbleState extends State<_ChatBubble> {
         ),
         padding: const EdgeInsets.fromLTRB(14, 10, 10, 14),
         decoration: BoxDecoration(
-          color: isUser ? AppTheme.pastelPeach : AppTheme.surface,
+          color: isUser
+              ? AppTheme.pastelPeach
+              : isUngrounded
+                  ? AppTheme.pastelAmber
+                  : AppTheme.surface,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isUser ? AppTheme.pastelPeachBorder : AppTheme.border,
+            color: isUser
+                ? AppTheme.pastelPeachBorder
+                : isUngrounded
+                    ? AppTheme.pastelAmberBorder
+                    : AppTheme.border,
           ),
         ),
         child: Column(
@@ -677,18 +995,34 @@ class _ChatBubbleState extends State<_ChatBubble> {
             Row(
               children: [
                 Icon(
-                  isUser ? Icons.person_outline : Icons.auto_awesome,
+                  isUser
+                      ? Icons.person_outline
+                      : isUngrounded
+                          ? Icons.info_outline_rounded
+                          : Icons.auto_awesome,
                   size: 14,
-                  color: isUser ? AppTheme.primary : AppTheme.secondary,
+                  color: isUser
+                      ? AppTheme.primary
+                      : isUngrounded
+                          ? AppTheme.warning
+                          : AppTheme.secondary,
                 ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    isUser ? 'You' : 'LearnMate AI',
+                    isUser
+                        ? 'You'
+                        : isUngrounded
+                            ? 'LearnMate AI · Not in PDF'
+                            : 'LearnMate AI',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
-                      color: isUser ? AppTheme.primary : AppTheme.secondary,
+                      color: isUser
+                          ? AppTheme.primary
+                          : isUngrounded
+                              ? AppTheme.warning
+                              : AppTheme.secondary,
                     ),
                   ),
                 ),
@@ -712,15 +1046,67 @@ class _ChatBubbleState extends State<_ChatBubble> {
             const SizedBox(height: 4),
             Padding(
               padding: const EdgeInsets.only(right: 4),
-              child: SelectableText(
-                widget.message.text,
-                style: const TextStyle(
-                  color: AppTheme.textMain,
-                  fontSize: 14,
-                  height: 1.5,
+              child: isUser
+                  ? SelectableText(
+                      widget.message.text,
+                      style: const TextStyle(
+                        color: AppTheme.textMain,
+                        fontSize: 14,
+                        height: 1.5,
+                      ),
+                    )
+                  : LmMarkdownText(
+                      data: widget.message.text,
+                      baseStyle: const TextStyle(
+                        color: AppTheme.textMain,
+                        fontSize: 14,
+                        height: 1.5,
+                      ),
+                    ),
+            ),
+            if (!isUser && widget.message.grounded && sources.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              const Text(
+                'Sources',
+                style: TextStyle(
+                  color: AppTheme.textMuted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final source in sources)
+                    Semantics(
+                      button: true,
+                      label: 'Open ${source.pageLabel} in PDF',
+                      child: ActionChip(
+                        avatar: const Icon(
+                          Icons.menu_book_rounded,
+                          size: 15,
+                          color: AppTheme.secondary,
+                        ),
+                        label: Text(
+                          source.pageLabel,
+                          style: const TextStyle(
+                            color: AppTheme.secondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        backgroundColor: AppTheme.pastelSky,
+                        side: const BorderSide(color: AppTheme.pastelSkyBorder),
+                        shape: const StadiumBorder(),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => widget.onTapSource(source),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

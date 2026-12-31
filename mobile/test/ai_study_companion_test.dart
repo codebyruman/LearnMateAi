@@ -276,4 +276,54 @@ void main() {
     );
     expect(await DocumentStorageService.getBookmarks('doc_other'), [3]);
   });
+
+  testWidgets('StudyTopic preserves pageNumbers and renders topic page jump pills', (
+    WidgetTester tester,
+  ) async {
+    const topicWithPages = StudyTopic(
+      name: 'Virtual Memory TLB',
+      description: 'Translation lookaside buffer lookup.',
+      searchQuery: 'tlb virtual memory',
+      level: 'Intermediate',
+      pageNumbers: [2, 5],
+    );
+    final decoded = StudyTopic.fromJson(topicWithPages.toJson());
+    expect(decoded.pageNumbers, [2, 5]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: AiStudyCompanionScreen(
+          documentId: 'doc_p4_ui',
+          filePath: '/tmp/p4.pdf',
+          fileName: 'OS_Textbook.pdf',
+          generateCompanion: ({required String filePath}) async {
+            return const StudyCompanionResponseData(
+              documentName: 'OS_Textbook.pdf',
+              summary: StudyCompanionSummary(
+                title: 'OS Guide',
+                overview: 'Covers memory management.',
+                introduction: 'Virtual memory overview.',
+              ),
+              topics: [topicWithPages],
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Generate Study Companion'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Page 2'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Page 2'), findsOneWidget);
+    expect(find.text('Page 5'), findsOneWidget);
+  });
 }

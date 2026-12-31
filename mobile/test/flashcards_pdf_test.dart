@@ -219,4 +219,110 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Card 1 of 2'), findsOneWidget);
   });
+
+  testWidgets(
+      'FlashcardsPdfScreen supports custom counts (1, 5, 20, 50), validates invalid inputs, and handles incomplete responses',
+      (WidgetTester tester) async {
+    final requestedCounts = <int>[];
+    var incompleteMode = false;
+
+    Future<List<Flashcard>> mockGenerator({
+      required String documentId,
+      required String filePath,
+      int count = 10,
+    }) async {
+      requestedCounts.add(count);
+      final actualCount = incompleteMode ? 3 : count;
+      final now = DateTime.utc(2026, 12, 28);
+      return List.generate(
+        actualCount,
+        (i) => Flashcard(
+          id: 'fc_${i + 1}',
+          documentId: documentId,
+          front: 'Unique Card Front ${i + 1}',
+          back: 'Clear Card Back ${i + 1}',
+          createdAt: now,
+        ),
+      );
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: FlashcardsPdfScreen(
+          documentId: 'doc_fc_dyn',
+          filePath: '/tmp/dyn_fc.pdf',
+          fileName: 'DynamicDeck.pdf',
+          generateFlashcards: mockGenerator,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Test preset 20 Cards
+    await tester.ensureVisible(find.text('20 Cards'));
+    await tester.tap(find.text('20 Cards'));
+    await tester.pump();
+    expect(find.text('Selected: 20 Cards'), findsOneWidget);
+    await tester.ensureVisible(find.text('Generate Flashcards'));
+    await tester.tap(find.text('Generate Flashcards'));
+    await tester.pumpAndSettle();
+    expect(find.text('Card 1 of 20'), findsOneWidget);
+
+    // Return to setup and test invalid custom inputs
+    await tester.tap(find.byTooltip('Deck Setup'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Custom'));
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+
+    for (final bad in ['', '0', '-5', '7.2', '51', 'abc']) {
+      await tester.enterText(
+        find.byKey(const Key('custom_quantity_field')),
+        bad,
+      );
+      await tester.pump();
+      await tester.ensureVisible(find.text('Generate Flashcards'));
+      await tester.tap(find.text('Generate Flashcards'));
+      await tester.pump();
+      expect(find.text('Invalid quantity'), findsOneWidget);
+    }
+    expect(requestedCounts, [20]);
+
+    // Test custom count = 1
+    await tester.enterText(find.byKey(const Key('custom_quantity_field')), '1');
+    await tester.pump();
+    expect(find.text('Selected: 1 Card'), findsOneWidget);
+    await tester.tap(find.text('Generate Flashcards'));
+    await tester.pumpAndSettle();
+    expect(find.text('Card 1 of 1'), findsOneWidget);
+
+    // Test custom count = 50
+    await tester.tap(find.byTooltip('Deck Setup'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Custom'));
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('custom_quantity_field')), '50');
+    await tester.pump();
+    expect(find.text('Selected: 50 Cards'), findsOneWidget);
+    await tester.tap(find.text('Generate Flashcards'));
+    await tester.pumpAndSettle();
+    expect(find.text('Card 1 of 50'), findsOneWidget);
+
+    // Incomplete response warning
+    incompleteMode = true;
+    await tester.tap(find.byTooltip('Deck Setup'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5 Cards'));
+    await tester.pump();
+    await tester.tap(find.text('Generate Flashcards'));
+    await tester.pumpAndSettle();
+    expect(find.text('Card 1 of 3'), findsOneWidget);
+    expect(
+      find.textContaining('Generated 3 of 5 requested flashcards'),
+      findsOneWidget,
+    );
+    expect(requestedCounts, [20, 1, 50, 5]);
+  });
 }

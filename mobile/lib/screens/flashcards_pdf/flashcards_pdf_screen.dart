@@ -5,6 +5,7 @@ import '../../models/flashcard.dart';
 import '../../services/ai_flashcards_service.dart';
 import '../../services/flashcards_storage_service.dart';
 import '../../services/study_history_service.dart';
+import '../../widgets/lm_components.dart';
 
 typedef PdfFlashcardsGenerator = Future<List<Flashcard>> Function({
   required String documentId,
@@ -17,14 +18,14 @@ class FlashcardsPdfScreen extends StatefulWidget {
   final String documentId;
   final String filePath;
   final String fileName;
-  final PdfFlashcardsGenerator generateFlashcards;
+  final PdfFlashcardsGenerator? generateFlashcards;
 
   const FlashcardsPdfScreen({
     super.key,
     required this.documentId,
     required this.filePath,
     required this.fileName,
-    this.generateFlashcards = AiFlashcardsService.generateFlashcards,
+    this.generateFlashcards,
   });
 
   @override
@@ -32,12 +33,17 @@ class FlashcardsPdfScreen extends StatefulWidget {
 }
 
 class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
+  final TextEditingController _customCountController = TextEditingController();
+
   List<Flashcard> _cards = [];
   bool _isLoadingSaved = true;
   bool _isGenerating = false;
   String? _errorMessage;
+  String? _partialWarning;
 
   int _selectedCount = 10;
+  bool _isCustomCount = false;
+  String? _customCountError;
   int _currentIndex = 0;
   bool _showBack = false;
   bool _showSetup = false;
@@ -47,6 +53,12 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
   void initState() {
     super.initState();
     _loadSavedCards();
+  }
+
+  @override
+  void dispose() {
+    _customCountController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSavedCards() async {
@@ -68,20 +80,54 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
     }
   }
 
+  int? _resolveValidatedCount() {
+    if (!_isCustomCount) return _selectedCount;
+    final validationError = validateQuantityInput(_customCountController.text);
+    if (validationError != null) {
+      setState(() => _customCountError = validationError);
+      return null;
+    }
+    final parsed = int.parse(_customCountController.text.trim());
+    setState(() {
+      _selectedCount = parsed;
+      _customCountError = null;
+    });
+    return parsed;
+  }
+
   Future<void> _generateCards() async {
     if (_isGenerating) return;
+    final targetCount = _resolveValidatedCount();
+    if (targetCount == null) return;
 
     setState(() {
       _isGenerating = true;
       _errorMessage = null;
+      _partialWarning = null;
     });
 
     try {
-      final cards = await widget.generateFlashcards(
-        documentId: widget.documentId,
-        filePath: widget.filePath,
-        count: _selectedCount,
-      );
+      final List<Flashcard> cards;
+      int requestedCount = targetCount;
+      bool complete;
+
+      if (widget.generateFlashcards != null) {
+        cards = await widget.generateFlashcards!(
+          documentId: widget.documentId,
+          filePath: widget.filePath,
+          count: targetCount,
+        );
+        complete = cards.length >= targetCount;
+      } else {
+        final result = await AiFlashcardsService.generateFlashcardsWithMeta(
+          documentId: widget.documentId,
+          filePath: widget.filePath,
+          count: targetCount,
+        );
+        cards = result.flashcards;
+        requestedCount = result.requestedCount;
+        complete = result.complete;
+      }
 
       if (cards.isEmpty) {
         throw Exception('No flashcards were generated. Please try again.');
@@ -101,6 +147,9 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
         _currentIndex = 0;
         _showBack = false;
         _showSetup = false;
+        _partialWarning = !complete && cards.length < requestedCount
+            ? 'Generated ${cards.length} of $requestedCount requested flashcards. Showing all distinct verified cards.'
+            : null;
         _isGenerating = false;
       });
     } catch (error) {
@@ -111,7 +160,7 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Regeneration failed: $formatted'),
-            backgroundColor: Colors.redAccent,
+            backgroundColor: AppTheme.danger,
           ),
         );
       } else {
@@ -241,19 +290,19 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
     }
 
     if (_isGenerating && _cards.isEmpty) {
-      return const Center(
-        key: ValueKey('generating_deck'),
+      return Center(
+        key: const ValueKey('generating_deck'),
         child: Padding(
-          padding: EdgeInsets.all(32),
+          padding: const EdgeInsets.all(32),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(color: AppTheme.primary),
-              SizedBox(height: 20),
+              const CircularProgressIndicator(color: AppTheme.primary),
+              const SizedBox(height: 20),
               Text(
-                'Creating active-recall flashcards from your PDF...',
+                'Creating $_selectedCount active-recall ${_selectedCount == 1 ? 'flashcard' : 'flashcards'} from your PDF...',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   color: AppTheme.textMain,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -365,43 +414,47 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
             ),
           ),
           const SizedBox(height: 28),
-          const Text(
-            'Deck Size',
-            style: TextStyle(
-              color: AppTheme.textMain,
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [5, 10, 15].map((count) {
-              final selected = _selectedCount == count;
-              return ChoiceChip(
-                label: Text('$count Cards'),
-                selected: selected,
-                selectedColor: AppTheme.primary,
-                backgroundColor: AppTheme.surface,
-                side: BorderSide(
-                  color: selected ? AppTheme.primary : AppTheme.borderSubtle,
-                ),
-                labelStyle: TextStyle(
-                  color: selected ? Colors.white : AppTheme.textMuted,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-                ),
-                onSelected: (_) {
-                  setState(() => _selectedCount = count);
-                },
-              );
-            }).toList(),
+          LmQuantitySelector(
+            title: 'Deck Size',
+            unitSingular: 'Card',
+            unitPlural: 'Cards',
+            selectedCount: _selectedCount,
+            isCustomSelected: _isCustomCount,
+            customController: _customCountController,
+            customError: _customCountError,
+            enabled: !_isGenerating,
+            onPresetSelected: (count) {
+              setState(() {
+                _isCustomCount = false;
+                _selectedCount = count;
+                _customCountError = null;
+              });
+            },
+            onCustomSelected: () {
+              setState(() {
+                _isCustomCount = true;
+                if (_customCountController.text.trim().isEmpty) {
+                  _customCountController.text = _selectedCount.toString();
+                }
+                _customCountError =
+                    validateQuantityInput(_customCountController.text);
+              });
+            },
+            onCustomChanged: (value) {
+              final err = validateQuantityInput(value);
+              setState(() {
+                _customCountError = err;
+                if (err == null) {
+                  _selectedCount = int.parse(value.trim());
+                }
+              });
+            },
           ),
           const SizedBox(height: 28),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: _generateCards,
+              onPressed: _isGenerating ? null : _generateCards,
               icon: const Icon(Icons.auto_awesome),
               label: const Text('Generate Flashcards'),
               style: ElevatedButton.styleFrom(
@@ -456,6 +509,37 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
             padding: const EdgeInsets.all(20),
             child: Column(
               children: [
+                if (_partialWarning != null)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.pastelAmber,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.pastelAmberBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.info_outline_rounded,
+                          color: AppTheme.warning,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _partialWarning!,
+                            style: const TextStyle(
+                              color: AppTheme.textMain,
+                              fontSize: 12,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [

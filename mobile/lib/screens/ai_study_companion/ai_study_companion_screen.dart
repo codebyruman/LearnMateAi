@@ -11,6 +11,7 @@ import '../../services/share_service.dart';
 import '../../services/study_history_service.dart';
 import '../../services/study_notes_storage_service.dart';
 import '../../widgets/lm_components.dart';
+import '../pdf_preview/pdf_preview_screen.dart';
 
 typedef StudyCompanionGenerator = Future<StudyCompanionResponseData> Function({
   required String filePath,
@@ -25,7 +26,7 @@ class AiStudyCompanionScreen extends StatefulWidget {
   final String documentId;
   final String filePath;
   final String fileName;
-  final StudyCompanionGenerator generateCompanion;
+  final StudyCompanionGenerator? generateCompanion;
   final ExternalUriLauncher? uriLauncher;
 
   const AiStudyCompanionScreen({
@@ -33,7 +34,7 @@ class AiStudyCompanionScreen extends StatefulWidget {
     required this.documentId,
     required this.filePath,
     required this.fileName,
-    this.generateCompanion = AiSummaryService.generateStudyCompanion,
+    this.generateCompanion,
     this.uriLauncher,
   });
 
@@ -93,7 +94,12 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
     });
 
     try {
-      final data = await widget.generateCompanion(filePath: widget.filePath);
+      final data = widget.generateCompanion != null
+          ? await widget.generateCompanion!(filePath: widget.filePath)
+          : await AiSummaryService.generateStudyCompanion(
+              filePath: widget.filePath,
+              documentId: widget.documentId,
+            );
       final markdown = data.summary.markdown.trim().isNotEmpty
           ? data.summary.markdown.trim()
           : _fallbackMarkdown(data.summary);
@@ -546,6 +552,19 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
                   _TopicSearchCard(
                     topic: topic,
                     onWatch: () => _openTopicOnYouTube(topic),
+                    onOpenPage: (page) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PdfPreviewScreen(
+                            filePath: widget.filePath,
+                            fileName: widget.fileName,
+                            documentId: widget.documentId,
+                            initialPage: page,
+                          ),
+                        ),
+                      );
+                    },
                   )
               else
                 _buildEmptyTopicsCard(hasLegacyNote: structured == null),
@@ -860,9 +879,9 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SelectableText(
-            note.contentMarkdown,
-            style: const TextStyle(
+          LmMarkdownText(
+            data: note.contentMarkdown,
+            baseStyle: const TextStyle(
               color: AppTheme.textBody,
               fontSize: 14,
               height: 1.55,
@@ -1005,10 +1024,12 @@ class _BulletList extends StatelessWidget {
 class _TopicSearchCard extends StatelessWidget {
   final StudyTopic topic;
   final VoidCallback onWatch;
+  final ValueChanged<int>? onOpenPage;
 
   const _TopicSearchCard({
     required this.topic,
     required this.onWatch,
+    this.onOpenPage,
   });
 
   (Color bg, Color fg) _levelColors() {
@@ -1105,6 +1126,38 @@ class _TopicSearchCard extends StatelessWidget {
                 ),
               ),
             ),
+            if (topic.pageNumbers.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final page in topic.pageNumbers)
+                    ActionChip(
+                      avatar: const Icon(
+                        Icons.menu_book_rounded,
+                        size: 14,
+                        color: AppTheme.secondary,
+                      ),
+                      label: Text(
+                        'Page $page',
+                        style: const TextStyle(
+                          color: AppTheme.secondary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      backgroundColor: AppTheme.pastelSky,
+                      side: const BorderSide(color: AppTheme.pastelSkyBorder),
+                      shape: const StadiumBorder(),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onOpenPage == null
+                          ? null
+                          : () => onOpenPage!(page),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,

@@ -178,7 +178,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> removeDocument(SavedDocument document) async {
     try {
-      await DocumentStorageService.deleteDocument(document.id);
+      final remoteDeleted =
+          await DocumentStorageService.deleteDocument(document.id);
       if (!mounted) return;
 
       setState(() {
@@ -188,7 +189,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${document.name} deleted successfully.')),
+        SnackBar(
+          content: Text(
+            remoteDeleted
+                ? '${document.name} deleted successfully.'
+                : '${document.name} removed locally; backend RAG index cleanup queued for next connection.',
+          ),
+        ),
       );
     } catch (error) {
       if (!mounted) return;

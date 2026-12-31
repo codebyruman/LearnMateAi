@@ -17,6 +17,7 @@ class PdfPreviewScreen extends StatefulWidget {
   final String filePath;
   final String fileName;
   final String documentId;
+  final int initialPage;
 
   @visibleForTesting
   final Widget? viewerOverride;
@@ -29,6 +30,7 @@ class PdfPreviewScreen extends StatefulWidget {
     required this.filePath,
     required this.fileName,
     required this.documentId,
+    this.initialPage = 1,
     this.viewerOverride,
     this.initialTotalPagesOverride,
   });
@@ -64,13 +66,20 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
   void initState() {
     super.initState();
 
+    final safeStartPage = widget.initialPage >= 1 ? widget.initialPage : 1;
+
     if (widget.viewerOverride == null) {
       debugPrint('PDF PATH: ${widget.filePath}');
+      currentPage = safeStartPage;
       pdfController = PdfControllerPinch(
         document: PdfDocument.openFile(widget.filePath),
+        initialPage: safeStartPage,
       );
     } else {
       totalPages = widget.initialTotalPagesOverride ?? 5;
+      currentPage = totalPages > 0
+          ? safeStartPage.clamp(1, totalPages)
+          : safeStartPage;
     }
 
     loadBookmarks();
@@ -120,6 +129,10 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
           documentId: widget.documentId,
           filePath: widget.filePath,
           fileName: widget.fileName,
+          onJumpToPage: (page) {
+            if (!mounted) return;
+            _goToPage(page);
+          },
         ),
       ),
     );
@@ -839,10 +852,28 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                         maxScale: 5.0,
                         onDocumentLoaded: (document) {
                           if (!mounted) return;
+                          final pageCount = document.pagesCount;
+                          final requested = currentPage;
+                          final clamped = pageCount > 0
+                              ? requested.clamp(1, pageCount)
+                              : 1;
                           setState(() {
-                            totalPages = document.pagesCount;
+                            totalPages = pageCount;
+                            currentPage = clamped;
                             loadingError = null;
                           });
+                          if (pageCount > 0 && clamped != requested) {
+                            pdfController?.jumpToPage(clamped);
+                            ScaffoldMessenger.of(context)
+                              ..hideCurrentSnackBar()
+                              ..showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Cited page was out of range (1–$pageCount). Opened Page $clamped.',
+                                  ),
+                                ),
+                              );
+                          }
                         },
                         onPageChanged: (page) {
                           if (!mounted) return;

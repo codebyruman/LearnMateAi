@@ -50,12 +50,14 @@ class StudyTopic {
   final String description;
   final String searchQuery;
   final String level; // Beginner | Intermediate | Advanced
+  final List<int> pageNumbers;
 
   const StudyTopic({
     required this.name,
     required this.description,
     required this.searchQuery,
     this.level = 'Intermediate',
+    this.pageNumbers = const [],
   });
 
   Uri get youtubeSearchUri {
@@ -68,10 +70,19 @@ class StudyTopic {
         'description': description,
         'search_query': searchQuery,
         'level': level,
+        if (pageNumbers.isNotEmpty) 'page_numbers': pageNumbers,
       };
 
   factory StudyTopic.fromJson(Map<String, dynamic> json) {
     final name = json['name']?.toString().trim() ?? '';
+    final rawPages = json['page_numbers'];
+    final parsedPages = rawPages is List
+        ? rawPages
+            .map((e) => (e as num?)?.toInt())
+            .whereType<int>()
+            .where((p) => p >= 1)
+            .toList()
+        : const <int>[];
     return StudyTopic(
       name: name,
       description: json['description']?.toString().trim() ?? '',
@@ -82,6 +93,7 @@ class StudyTopic {
       level: json['level']?.toString().trim().isNotEmpty == true
           ? json['level'].toString().trim()
           : 'Intermediate',
+      pageNumbers: parsedPages,
     );
   }
 }

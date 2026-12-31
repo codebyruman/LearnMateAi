@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ai_chat_service.dart';
 import 'chat_storage_service.dart';
 import 'flashcards_storage_service.dart';
 import 'quiz_storage_service.dart';
@@ -171,14 +172,18 @@ class DocumentStorageService {
     return true;
   }
 
-  /// Deletes a PDF and all its associated bookmarks.
-  static Future<void> deleteDocument(String documentId) async {
+  /// Deletes a PDF and all its associated bookmarks, notes, chats, quizzes, flashcards, and RAG index.
+  /// Returns `true` if backend RAG deletion succeeded, or `false` if offline cleanup was queued.
+  static Future<bool> deleteDocument(
+    String documentId, {
+    Future<bool> Function(String documentId)? deleteRemoteIndex,
+  }) async {
     final preferences = await SharedPreferences.getInstance();
 
     final documents = await getSavedDocuments();
 
     final document = documents.where(
-          (item) => item.id == documentId,
+      (item) => item.id == documentId,
     );
 
     if (document.isNotEmpty) {
@@ -215,6 +220,10 @@ class DocumentStorageService {
 
     await StudyHistoryService.deleteActivitiesForDocument(documentId);
 
+    final remoteDeleted = await (deleteRemoteIndex ??
+        AiChatService.deleteIndexedDocument)(documentId);
+
     documentsVersion.value++;
+    return remoteDeleted;
   }
 }

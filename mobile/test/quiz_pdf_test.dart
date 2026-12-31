@@ -203,8 +203,115 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Resume Current Quiz'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Resume Current Quiz'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Resume Current Quiz'));
     await tester.pumpAndSettle();
     expect(find.text('Which data structure is FIFO?'), findsOneWidget);
+  });
+
+  testWidgets(
+      'QuizPdfScreen supports custom quantities (1, 20, 50), validates invalid inputs, and handles incomplete responses',
+      (WidgetTester tester) async {
+    final requestedCounts = <int>[];
+    var incompleteMode = false;
+
+    Future<List<QuizQuestion>> mockGenerator({
+      required String filePath,
+      int numQuestions = 5,
+      String difficulty = 'medium',
+    }) async {
+      requestedCounts.add(numQuestions);
+      final actualCount = incompleteMode ? 2 : numQuestions;
+      return List.generate(
+        actualCount,
+        (i) => QuizQuestion(
+          id: 'q_${i + 1}',
+          question: 'Unique Question ${i + 1}?',
+          options: const ['A', 'B', 'C', 'D'],
+          correctIndex: i % 4,
+          explanation: 'Explanation ${i + 1}.',
+        ),
+      );
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: QuizPdfScreen(
+          documentId: 'doc_quiz_dyn',
+          filePath: '/tmp/dyn.pdf',
+          fileName: 'DynamicQuiz.pdf',
+          generateQuiz: mockGenerator,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Test preset 20 Questions
+    await tester.ensureVisible(find.text('20 Questions'));
+    await tester.tap(find.text('20 Questions'));
+    await tester.pump();
+    expect(find.text('Selected: 20 Questions'), findsOneWidget);
+    await tester.ensureVisible(find.text('Generate Quiz'));
+    await tester.tap(find.text('Generate Quiz'));
+    await tester.pumpAndSettle();
+    expect(find.text('Question 1 of 20'), findsOneWidget);
+
+    // Return to setup and test invalid custom inputs
+    await tester.tap(find.byTooltip('Quiz Setup'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Custom'));
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+
+    for (final bad in ['', '0', '-2', '3.5', '51', 'xyz']) {
+      await tester.enterText(
+        find.byKey(const Key('custom_quantity_field')),
+        bad,
+      );
+      await tester.pump();
+      await tester.ensureVisible(find.text('Generate Quiz'));
+      await tester.tap(find.text('Generate Quiz'));
+      await tester.pump();
+      expect(find.text('Invalid quantity'), findsOneWidget);
+    }
+    expect(requestedCounts, [20]);
+
+    // Test custom count = 1
+    await tester.enterText(find.byKey(const Key('custom_quantity_field')), '1');
+    await tester.pump();
+    expect(find.text('Selected: 1 Question'), findsOneWidget);
+    await tester.tap(find.text('Generate Quiz'));
+    await tester.pumpAndSettle();
+    expect(find.text('Question 1 of 1'), findsOneWidget);
+
+    // Test custom count = 50
+    await tester.tap(find.byTooltip('Quiz Setup'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Custom'));
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('custom_quantity_field')), '50');
+    await tester.pump();
+    expect(find.text('Selected: 50 Questions'), findsOneWidget);
+    await tester.tap(find.text('Generate Quiz'));
+    await tester.pumpAndSettle();
+    expect(find.text('Question 1 of 50'), findsOneWidget);
+
+    // Incomplete response warning when backend yields fewer than requested
+    incompleteMode = true;
+    await tester.tap(find.byTooltip('Quiz Setup'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('10 Questions'));
+    await tester.pump();
+    await tester.tap(find.text('Generate Quiz'));
+    await tester.pumpAndSettle();
+    expect(find.text('Question 1 of 2'), findsOneWidget);
+    expect(
+      find.textContaining('Generated 2 of 10 requested questions'),
+      findsOneWidget,
+    );
+    expect(requestedCounts, [20, 1, 50, 10]);
   });
 }

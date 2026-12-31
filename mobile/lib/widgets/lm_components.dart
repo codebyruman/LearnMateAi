@@ -388,3 +388,363 @@ class LmErrorState extends StatelessWidget {
     );
   }
 }
+
+/// Validates a custom quantity string within [min]..[max] (inclusive).
+/// Returns null when valid, or a clear user-facing validation error otherwise.
+String? validateQuantityInput(
+  String raw, {
+  int min = 1,
+  int max = 50,
+}) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return 'Please enter a quantity between $min and $max.';
+  }
+  if (trimmed.contains('.') || trimmed.contains(',')) {
+    return 'Decimal numbers are not allowed. Enter a whole number ($min–$max).';
+  }
+  final parsed = int.tryParse(trimmed);
+  if (parsed == null) {
+    return 'Enter digits only (whole number between $min and $max).';
+  }
+  if (parsed < min) {
+    return 'Quantity must be at least $min.';
+  }
+  if (parsed > max) {
+    return 'Maximum $max allowed per request.';
+  }
+  return null;
+}
+
+/// Reusable preset + custom quantity selector (1–50) for AI Quiz & Flashcards.
+class LmQuantitySelector extends StatelessWidget {
+  final String title;
+  final String unitSingular;
+  final String unitPlural;
+  final List<int> presets;
+  final int selectedCount;
+  final bool isCustomSelected;
+  final TextEditingController customController;
+  final String? customError;
+  final bool enabled;
+  final ValueChanged<int> onPresetSelected;
+  final VoidCallback onCustomSelected;
+  final ValueChanged<String> onCustomChanged;
+
+  const LmQuantitySelector({
+    super.key,
+    required this.title,
+    required this.unitSingular,
+    required this.unitPlural,
+    this.presets = const [5, 10, 15, 20],
+    required this.selectedCount,
+    required this.isCustomSelected,
+    required this.customController,
+    required this.customError,
+    this.enabled = true,
+    required this.onPresetSelected,
+    required this.onCustomSelected,
+    required this.onCustomChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final unit = selectedCount == 1 ? unitSingular : unitPlural;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                color: AppTheme.textMain,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppTheme.pastelPeach,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: AppTheme.pastelPeachBorder),
+              ),
+              child: Text(
+                customError == null
+                    ? 'Selected: $selectedCount $unit'
+                    : 'Invalid quantity',
+                style: TextStyle(
+                  color:
+                      customError == null ? AppTheme.primary : AppTheme.danger,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final count in presets)
+              ChoiceChip(
+                label: Text('$count $unitPlural'),
+                selected: !isCustomSelected && selectedCount == count,
+                selectedColor: AppTheme.primary,
+                backgroundColor: AppTheme.peachTrack,
+                side: const BorderSide(color: Colors.transparent),
+                labelStyle: TextStyle(
+                  color: (!isCustomSelected && selectedCount == count)
+                      ? Colors.white
+                      : AppTheme.textMain,
+                  fontWeight: FontWeight.w600,
+                ),
+                onSelected: enabled ? (_) => onPresetSelected(count) : null,
+              ),
+            ChoiceChip(
+              label: const Text('Custom'),
+              selected: isCustomSelected,
+              selectedColor: AppTheme.primary,
+              backgroundColor: AppTheme.peachTrack,
+              side: const BorderSide(color: Colors.transparent),
+              labelStyle: TextStyle(
+                color: isCustomSelected ? Colors.white : AppTheme.textMain,
+                fontWeight: FontWeight.w600,
+              ),
+              onSelected: enabled ? (_) => onCustomSelected() : null,
+            ),
+          ],
+        ),
+        if (isCustomSelected) ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('custom_quantity_field'),
+            controller: customController,
+            enabled: enabled,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            onChanged: onCustomChanged,
+            style: const TextStyle(color: AppTheme.textMain, fontSize: 14),
+            decoration: InputDecoration(
+              labelText: 'Custom $unitPlural (1–50)',
+              hintText: 'Enter number between 1 and 50',
+              errorText: customError,
+              prefixIcon: const Icon(
+                Icons.numbers_rounded,
+                color: AppTheme.textMuted,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Lightweight, dependency-free Markdown text renderer supporting headings (`#`),
+/// bullets (`*`, `-`), ordered lists (`1.`), rules (`---`), bold (`**`), italics (`*`),
+/// and inline code (`` ` ``) cleanly with selectable text.
+class LmMarkdownText extends StatelessWidget {
+  final String data;
+  final TextStyle? baseStyle;
+
+  const LmMarkdownText({
+    super.key,
+    required this.data,
+    this.baseStyle,
+  });
+
+  static final RegExp _headingRegex = RegExp(r'^(#{1,4})\s+(.+)$');
+  static final RegExp _bulletRegex = RegExp(r'^\s*[-*•]\s+(.+)$');
+  static final RegExp _orderedRegex = RegExp(r'^\s*(\d+\.)\s+(.+)$');
+  static final RegExp _ruleRegex = RegExp(r'^\s*(-{3,}|\*{3,})\s*$');
+  static final RegExp _inlineRegex = RegExp(
+    r'\*\*(.+?)\*\*|`([^`]+)`|\*([^*]+)\*',
+  );
+
+  List<InlineSpan> _parseInline(String text, TextStyle style) {
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+
+    for (final match in _inlineRegex.allMatches(text)) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(text: text.substring(cursor, match.start)));
+      }
+      if (match.group(1) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(1),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        );
+      } else if (match.group(2) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(2),
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: (style.fontSize ?? 14) - 1,
+              backgroundColor: AppTheme.surfaceMuted,
+            ),
+          ),
+        );
+      } else if (match.group(3) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(3),
+            style: const TextStyle(fontStyle: FontStyle.italic),
+          ),
+        );
+      }
+      cursor = match.end;
+    }
+
+    if (cursor < text.length) {
+      spans.add(TextSpan(text: text.substring(cursor)));
+    }
+    if (spans.isEmpty) {
+      spans.add(TextSpan(text: text));
+    }
+    return spans;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final defaultStyle = baseStyle ??
+        const TextStyle(
+          color: AppTheme.textMain,
+          fontSize: 14,
+          height: 1.5,
+        );
+    final lines = data.replaceAll('\r\n', '\n').split('\n');
+    final children = <Widget>[];
+
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      if (line.trim().isEmpty) {
+        if (children.isNotEmpty) {
+          children.add(const SizedBox(height: 6));
+        }
+        continue;
+      }
+
+      if (_ruleRegex.hasMatch(line)) {
+        children.add(const Divider(color: AppTheme.border, height: 18));
+        continue;
+      }
+
+      final headingMatch = _headingRegex.firstMatch(line.trim());
+      if (headingMatch != null) {
+        final level = headingMatch.group(1)!.length;
+        final rawTitle = headingMatch.group(2)!.trim();
+        final headingStyle = defaultStyle.copyWith(
+          color: AppTheme.textMain,
+          fontWeight: FontWeight.w700,
+          fontSize: level <= 2
+              ? (defaultStyle.fontSize ?? 14) + 2
+              : (defaultStyle.fontSize ?? 14) + 1,
+          height: 1.35,
+        );
+        children.add(
+          Padding(
+            padding: EdgeInsets.only(top: children.isEmpty ? 0 : 8, bottom: 2),
+            child: SelectableText.rich(
+              TextSpan(
+                style: headingStyle,
+                children: _parseInline(rawTitle, headingStyle),
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
+
+      final bulletMatch = _bulletRegex.firstMatch(line);
+      if (bulletMatch != null) {
+        final content = bulletMatch.group(1)!.trim();
+        children.add(
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '• ',
+                  style: defaultStyle.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primary,
+                  ),
+                ),
+                Expanded(
+                  child: SelectableText.rich(
+                    TextSpan(
+                      style: defaultStyle,
+                      children: _parseInline(content, defaultStyle),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        continue;
+      }
+
+      final orderedMatch = _orderedRegex.firstMatch(line);
+      if (orderedMatch != null) {
+        final marker = orderedMatch.group(1)!;
+        final content = orderedMatch.group(2)!.trim();
+        children.add(
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$marker ',
+                  style: defaultStyle.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textMain,
+                  ),
+                ),
+                Expanded(
+                  child: SelectableText.rich(
+                    TextSpan(
+                      style: defaultStyle,
+                      children: _parseInline(content, defaultStyle),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        continue;
+      }
+
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: SelectableText.rich(
+            TextSpan(
+              style: defaultStyle,
+              children: _parseInline(line.trimRight(), defaultStyle),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: children,
+    );
+  }
+}
