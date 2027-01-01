@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/chat_message.dart';
+import 'local_storage_scope.dart';
 
 /// Persists per-document PDF chat messages in SharedPreferences.
 class ChatStorageService {
-  static String _chatKey(String documentId) => 'chat_history_$documentId';
+  static String _chatKey(String documentId) =>
+      LocalStorageScope.scopedKey('chat_history_$documentId');
 
   static Future<List<ChatMessage>> getMessages(String documentId) async {
     final preferences = await SharedPreferences.getInstance();

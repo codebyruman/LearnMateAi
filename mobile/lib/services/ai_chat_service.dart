@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants/api_constants.dart';
 import '../models/chat_message.dart';
+import 'local_storage_scope.dart';
 
 class RagIndexStatus {
   final String documentId;
@@ -77,7 +78,8 @@ class RagAnswerResult {
 }
 
 class AiChatService {
-  static const String _pendingDeletesKey = 'pending_rag_deletes';
+  static String get _pendingDeletesKey =>
+      LocalStorageScope.scopedKey('pending_rag_deletes');
 
   static Map<String, String> _requestHeaders({bool isJson = false}) {
     return {
@@ -339,6 +341,7 @@ class AiChatService {
   }
 
   static Future<void> flushPendingDeletions({http.Client? client}) async {
+    final scopeUserAtStart = LocalStorageScope.activeUserId;
     final pending = await getPendingDeletions();
     if (pending.isEmpty) return;
 
@@ -346,6 +349,9 @@ class AiChatService {
     final activeClient = client ?? http.Client();
     try {
       for (final docId in List<String>.from(pending)) {
+        if (LocalStorageScope.activeUserId != scopeUserAtStart) {
+          break; // Active user switched/logged out; never delete under another identity.
+        }
         final uri = Uri.parse(
           '${ApiConstants.baseUrl}/rag/documents/${Uri.encodeComponent(docId)}',
         );
@@ -353,7 +359,8 @@ class AiChatService {
           final resp = await activeClient
               .delete(uri, headers: _requestHeaders())
               .timeout(const Duration(seconds: 8));
-          if (resp.statusCode == 200) {
+          if (resp.statusCode == 200 &&
+              LocalStorageScope.activeUserId == scopeUserAtStart) {
             await _removePendingDelete(docId);
           }
         } catch (_) {

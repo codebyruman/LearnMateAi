@@ -4,16 +4,25 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/study_activity.dart';
+import 'local_storage_scope.dart';
 
 /// Persists chronological study activities in SharedPreferences and notifies listeners.
 class StudyHistoryService {
-  static const String _historyKey = 'study_activities';
+  static String get _historyKey =>
+      LocalStorageScope.scopedKey('study_activities');
   static const int _maxEntries = 50;
 
   /// Incremented whenever activities are added, deleted, or cleared.
   static final ValueNotifier<int> changeVersion = ValueNotifier<int>(0);
+  static final bool _scopeRegistered = _registerScopeListener();
+
+  static bool _registerScopeListener() {
+    LocalStorageScope.addScopeListener(() => changeVersion.value++);
+    return true;
+  }
 
   static Future<List<StudyActivity>> getActivities() async {
+    assert(_scopeRegistered);
     final preferences = await SharedPreferences.getInstance();
     final rawItems = preferences.getStringList(_historyKey) ?? [];
     final activities = <StudyActivity>[];

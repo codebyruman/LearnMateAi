@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/quiz_question.dart';
+import 'local_storage_scope.dart';
 
 /// Persists generated quizzes and completed quiz attempts per PDF document.
 class QuizStorageService {
-  static String _quizKey(String documentId) => 'quiz_questions_$documentId';
-  static String _attemptsKey(String documentId) => 'quiz_attempts_$documentId';
+  static String _quizKey(String documentId) =>
+      LocalStorageScope.scopedKey('quiz_questions_$documentId');
+  static String _attemptsKey(String documentId) =>
+      LocalStorageScope.scopedKey('quiz_attempts_$documentId');
 
   static Future<List<QuizQuestion>> getSavedQuiz(String documentId) async {
     final preferences = await SharedPreferences.getInstance();

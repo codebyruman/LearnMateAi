@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'ai_chat_service.dart';
 import 'chat_storage_service.dart';
 import 'flashcards_storage_service.dart';
+import 'local_storage_scope.dart';
 import 'quiz_storage_service.dart';
 import 'study_history_service.dart';
 import 'study_notes_storage_service.dart';
@@ -47,15 +48,25 @@ class SavedDocument {
 }
 
 class DocumentStorageService {
-  static const String _documentsKey = 'saved_documents';
+  static String get _documentsKey =>
+      LocalStorageScope.scopedKey('saved_documents');
+  static String _bookmarksKey(String documentId) =>
+      LocalStorageScope.scopedKey('bookmarks_$documentId');
   static final ValueNotifier<int> documentsVersion = ValueNotifier<int>(0);
+  static final bool _scopeRegistered = _registerScopeListener();
+
+  static bool _registerScopeListener() {
+    LocalStorageScope.addScopeListener(() => documentsVersion.value++);
+    return true;
+  }
 
   /// Returns the folder where LearnMate AI stores its PDFs.
   static Future<Directory> _getDocumentsDirectory() async {
+    assert(_scopeRegistered);
     final appDirectory = await getApplicationDocumentsDirectory();
 
     final pdfDirectory = Directory(
-      '${appDirectory.path}/learnmate_pdfs',
+      '${appDirectory.path}/${LocalStorageScope.scopedDocumentsFolder()}',
     );
 
     if (!await pdfDirectory.exists()) {
@@ -132,8 +143,8 @@ class DocumentStorageService {
     final preferences = await SharedPreferences.getInstance();
 
     final bookmarks = preferences.getStringList(
-      'bookmarks_$documentId',
-    ) ??
+          _bookmarksKey(documentId),
+        ) ??
         [];
 
     final pages = bookmarks
@@ -153,7 +164,7 @@ class DocumentStorageService {
   }) async {
     final preferences = await SharedPreferences.getInstance();
 
-    final key = 'bookmarks_$documentId';
+    final key = _bookmarksKey(documentId);
 
     final bookmarks = preferences.getStringList(key) ?? [];
 
@@ -208,7 +219,7 @@ class DocumentStorageService {
 
     await preferences.setStringList(_documentsKey, storedDocuments);
 
-    await preferences.remove('bookmarks_$documentId');
+    await preferences.remove(_bookmarksKey(documentId));
 
     await StudyNotesStorageService.deleteNoteForDocument(documentId);
 

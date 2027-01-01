@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/config/app_config.dart';
 import '../core/constants/api_constants.dart';
+import 'local_storage_scope.dart';
 
 class UserProfile {
   final String displayName;
@@ -59,10 +60,18 @@ class UserProfile {
 
 /// Persists local student profile preferences and active backend URL.
 class ProfileStorageService {
-  static const String _profileKey = 'user_profile_settings';
+  static String get _profileKey =>
+      LocalStorageScope.scopedKey('user_profile_settings');
   static final ValueNotifier<int> changeVersion = ValueNotifier<int>(0);
+  static final bool _scopeRegistered = _registerScopeListener();
+
+  static bool _registerScopeListener() {
+    LocalStorageScope.addScopeListener(() => changeVersion.value++);
+    return true;
+  }
 
   static Future<UserProfile> getProfile() async {
+    assert(_scopeRegistered);
     final appConfig = AppConfig.fromEnvironment();
     final hasValidOverride = appConfig.hasValidBackendOverride;
     final fallbackUrl = appConfig.resolvedBackendBaseUrl;

@@ -4,13 +4,22 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/study_task.dart';
+import 'local_storage_scope.dart';
 
 /// Persists scheduled study tasks in SharedPreferences and notifies listeners.
 class StudyPlannerStorageService {
-  static const String _tasksKey = 'study_planner_tasks';
+  static String get _tasksKey =>
+      LocalStorageScope.scopedKey('study_planner_tasks');
   static final ValueNotifier<int> changeVersion = ValueNotifier<int>(0);
+  static final bool _scopeRegistered = _registerScopeListener();
+
+  static bool _registerScopeListener() {
+    LocalStorageScope.addScopeListener(() => changeVersion.value++);
+    return true;
+  }
 
   static Future<List<StudyTask>> getTasks() async {
+    assert(_scopeRegistered);
     final preferences = await SharedPreferences.getInstance();
     final rawItems = preferences.getStringList(_tasksKey) ?? [];
     final tasks = <StudyTask>[];

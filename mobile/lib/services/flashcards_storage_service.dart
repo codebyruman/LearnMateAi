@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/flashcard.dart';
+import 'local_storage_scope.dart';
 
 /// Persists generated flashcards and mastery progress per PDF document.
 class FlashcardsStorageService {
-  static String _cardsKey(String documentId) => 'flashcards_$documentId';
+  static String _cardsKey(String documentId) =>
+      LocalStorageScope.scopedKey('flashcards_$documentId');
 
   static Future<List<Flashcard>> getFlashcards(String documentId) async {
     final preferences = await SharedPreferences.getInstance();

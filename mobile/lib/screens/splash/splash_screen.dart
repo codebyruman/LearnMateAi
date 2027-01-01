@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/app_theme.dart';
+import '../../widgets/auth_session_gate.dart';
 import '../../widgets/lm_components.dart';
-import '../../widgets/main_navigation.dart';
 
 /// Option B cold-launch animated splash screen matching LearnMate AI's
 /// Warm Scholar Light palette (#FFFFFF canvas, #FFF7ED halo, #F97316 orange).
@@ -140,7 +140,7 @@ class _SplashScreenState extends State<SplashScreen>
             reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
         pageBuilder: (routeContext, _, _) =>
             widget.nextScreenBuilder?.call(routeContext) ??
-            const MainNavigation(),
+            const AuthSessionGate(),
         transitionsBuilder: (_, animation, _, child) =>
             FadeTransition(opacity: animation, child: child),
       ),

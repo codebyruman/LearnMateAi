@@ -5,6 +5,7 @@ import 'core/app_theme.dart';
 import 'core/config/app_config.dart';
 import 'core/constants/api_constants.dart';
 import 'screens/splash/splash_screen.dart';
+import 'services/auth_service.dart';
 import 'services/profile_storage_service.dart';
 import 'services/supabase_service.dart';
 
@@ -16,6 +17,7 @@ Future<void> main() async {
   final config = AppConfig.fromEnvironment();
   ApiConstants.configureFromAppConfig(config);
   await SupabaseService.initialize(config: config);
+  await AuthService.instance.restoreSession();
   unawaited(_hydrateProfileSafely());
   runApp(const LearnMateApp());
   debugPrint('[STARTUP] runApp called');

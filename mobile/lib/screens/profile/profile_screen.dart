@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import '../../core/app_theme.dart';
 import '../../core/constants/api_constants.dart';
 import '../../services/analytics_service.dart';
+import '../../services/auth_service.dart';
 import '../../services/document_storage_service.dart';
 import '../../services/profile_storage_service.dart';
 import '../../services/study_history_service.dart';
@@ -13,7 +14,9 @@ import '../analytics/learning_analytics_screen.dart';
 import '../planner/study_planner_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final AuthService? authService;
+
+  const ProfileScreen({super.key, this.authService});
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -22,10 +25,14 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   UserProfile _profile = const UserProfile();
   LearningAnalyticsSummary? _summary;
+  bool _isSigningOut = false;
+
+  AuthService get _auth => widget.authService ?? AuthService.instance;
 
   @override
   void initState() {
     super.initState();
+    _auth.stateListenable.addListener(_onAuthChanged);
     ProfileStorageService.changeVersion.addListener(_loadData);
     DocumentStorageService.documentsVersion.addListener(_loadData);
     StudyHistoryService.changeVersion.addListener(_loadData);
@@ -35,11 +42,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
+    _auth.stateListenable.removeListener(_onAuthChanged);
     ProfileStorageService.changeVersion.removeListener(_loadData);
     DocumentStorageService.documentsVersion.removeListener(_loadData);
     StudyHistoryService.changeVersion.removeListener(_loadData);
     StudyPlannerStorageService.changeVersion.removeListener(_loadData);
     super.dispose();
+  }
+
+  void _onAuthChanged() {
+    if (mounted) _loadData();
   }
 
   Future<void> _loadData() async {
@@ -64,6 +76,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context: context,
       builder: (_) => _BackendUrlDialog(profile: _profile),
     );
+  }
+
+  Future<void> _confirmAndSignOut() async {
+    if (_isSigningOut) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Sign Out?'),
+          content: const Text(
+            'You will return to the sign-in screen. Your account-scoped local files stay isolated and will not be shared with other accounts.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              key: const Key('confirm_sign_out_button'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Sign Out'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+    setState(() => _isSigningOut = true);
+
+    try {
+      await _auth.signOut();
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AuthService.mapAuthError(error)),
+          backgroundColor: AppTheme.danger,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSigningOut = false);
+    }
   }
 
   void _showAboutDialog() {
@@ -143,7 +200,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${_profile.email} · Goal ${_profile.dailyGoalMinutes} min/day',
+                              '${_auth.currentUser?.email ?? _profile.email} · Goal ${_profile.dailyGoalMinutes} min/day',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -299,6 +356,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ],
                 ),
+                if (_auth.isAuthenticated) ...[
+                  const SizedBox(height: 18),
+                  const Text(
+                    'ACCOUNT',
+                    style: TextStyle(
+                      color: AppTheme.textMuted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.7,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _ProfileGroupCard(
+                    children: [
+                      _ProfileSettingRow(
+                        key: const Key('profile_logout_button'),
+                        icon: Icons.logout_rounded,
+                        iconColor: AppTheme.danger,
+                        title: _isSigningOut ? 'Signing Out...' : 'Sign Out',
+                        subtitle:
+                            _auth.currentUser?.email ?? 'Authenticated session',
+                        onTap: _isSigningOut ? () {} : _confirmAndSignOut,
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -377,6 +460,7 @@ class _ProfileSettingRow extends StatefulWidget {
   final VoidCallback onTap;
 
   const _ProfileSettingRow({
+    super.key,
     required this.icon,
     required this.iconColor,
     required this.title,
