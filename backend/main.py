@@ -38,6 +38,7 @@ from rag.retrieval_service import (
     RagService,
 )
 from rag.vector_store import VectorStoreError
+from storage_service import download_user_pdf
 
 _UPLOAD_CHUNK_BYTES = 1024 * 1024
 MAX_UPLOAD_SIZE_BYTES = int(os.getenv("MAX_UPLOAD_SIZE_MB", "20")) * 1024 * 1024
@@ -106,9 +107,43 @@ async def _read_uploaded_pdf_bytes(file: UploadFile) -> bytes:
     return pdf_bytes
 
 
-async def _read_uploaded_pdf_text(file: UploadFile) -> str:
+async def _resolve_pdf_input(
+    *,
+    file: UploadFile | None,
+    storage_path: str | None,
+    user_id: str,
+    expected_document_id: str | None = None,
+) -> tuple[bytes, str]:
+    """
+    Resolve PDF bytes and filename from EITHER a local multipart `UploadFile`
+    OR an authenticated private Supabase Storage `storage_path`.
+    """
+    has_file = file is not None
+    has_storage_field = storage_path is not None
+
+    if has_file and has_storage_field:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide either a PDF file upload or a storage_path, not both.",
+        )
+
+    if has_storage_field:
+        downloaded = await download_user_pdf(
+            storage_path or "",
+            authenticated_user_id=user_id,
+            expected_document_id=expected_document_id,
+        )
+        return downloaded.pdf_bytes, downloaded.filename
+
+    if not has_file:
+        raise HTTPException(
+            status_code=400,
+            detail="Please provide either a PDF file upload or a storage_path.",
+        )
+
+    assert file is not None
     pdf_bytes = await _read_uploaded_pdf_bytes(file)
-    return await asyncio.to_thread(extract_pdf_text, pdf_bytes)
+    return pdf_bytes, file.filename or "Document.pdf"
 
 
 def _optional_clean_doc_id(document_id: str | None) -> str | None:
@@ -118,16 +153,16 @@ def _optional_clean_doc_id(document_id: str | None) -> str | None:
 
 
 async def _prepare_generation_context(
-    file: UploadFile,
+    pdf_bytes: bytes,
+    source_filename: str,
     document_id: str | None,
     user_id: str,
 ) -> tuple[str, str]:
-    pdf_bytes = await _read_uploaded_pdf_bytes(file)
     extracted_text = await asyncio.to_thread(extract_pdf_text, pdf_bytes)
     if len(extracted_text) <= MAX_PDF_CONTEXT_CHARS:
         return extracted_text, "full"
 
-    safe_filename = os.path.basename(file.filename or "Document.pdf") or "Document.pdf"
+    safe_filename = os.path.basename(source_filename or "Document.pdf") or "Document.pdf"
     return await asyncio.to_thread(
         rag_service.build_stratified_context,
         pdf_text=extracted_text,
@@ -141,17 +176,23 @@ async def _prepare_generation_context(
 
 @app.post("/summarize-pdf")
 async def summarize_pdf(
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(default=None),
+    storage_path: str | None = Form(default=None),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
 
     try:
-        extracted_text = await _read_uploaded_pdf_text(file)
+        pdf_bytes, source_filename = await _resolve_pdf_input(
+            file=file,
+            storage_path=storage_path,
+            user_id=current_user.user_id,
+        )
+        extracted_text = await asyncio.to_thread(extract_pdf_text, pdf_bytes)
 
         summary = await asyncio.to_thread(generate_pdf_summary, extracted_text)
 
         return {
-            "filename": file.filename,
+            "filename": source_filename,
             "summary": summary
         }
 
@@ -183,7 +224,8 @@ async def summarize_pdf(
         )
 
     finally:
-        await file.close()
+        if file is not None:
+            await file.close()
 
 
 class DocumentMeta(BaseModel):
@@ -206,24 +248,30 @@ class StudyCompanionResponse(BaseModel):
 
 @app.post("/study-companion", response_model=StudyCompanionResponse)
 async def study_companion(
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(default=None),
+    storage_path: str | None = Form(default=None),
     document_id: str | None = Form(default=None),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
         clean_doc_id = _optional_clean_doc_id(document_id)
         user_id = current_user.user_id
-        pdf_bytes = await _read_uploaded_pdf_bytes(file)
+        pdf_bytes, source_filename = await _resolve_pdf_input(
+            file=file,
+            storage_path=storage_path,
+            user_id=user_id,
+            expected_document_id=clean_doc_id,
+        )
         extracted_text = await asyncio.to_thread(extract_pdf_text, pdf_bytes)
         companion = await asyncio.to_thread(
             generate_study_companion,
             extracted_text,
-            file.filename,
+            source_filename,
         )
 
         if clean_doc_id and companion.topics:
             safe_filename = (
-                os.path.basename(file.filename or "Document.pdf") or "Document.pdf"
+                os.path.basename(source_filename or "Document.pdf") or "Document.pdf"
             )
             page_lists = await asyncio.to_thread(
                 rag_service.resolve_topic_pages,
@@ -240,7 +288,7 @@ async def study_companion(
 
         return StudyCompanionResponse(
             success=True,
-            document=DocumentMeta(name=file.filename or "Document.pdf"),
+            document=DocumentMeta(name=source_filename or "Document.pdf"),
             summary=companion.summary,
             topics=companion.topics,
             metadata=CompanionMetadata(
@@ -278,12 +326,14 @@ async def study_companion(
         )
 
     finally:
-        await file.close()
+        if file is not None:
+            await file.close()
 
 
 @app.post("/chat-pdf")
 async def chat_pdf(
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(default=None),
+    storage_path: str | None = Form(default=None),
     question: str = Form(...),
     history: str = Form("[]"),
     current_user: AuthenticatedUser = Depends(get_current_user),
@@ -302,7 +352,12 @@ async def chat_pdf(
         except json.JSONDecodeError:
             parsed_history = []
 
-        extracted_text = await _read_uploaded_pdf_text(file)
+        pdf_bytes, source_filename = await _resolve_pdf_input(
+            file=file,
+            storage_path=storage_path,
+            user_id=current_user.user_id,
+        )
+        extracted_text = await asyncio.to_thread(extract_pdf_text, pdf_bytes)
         answer = await asyncio.to_thread(
             answer_pdf_question,
             pdf_text=extracted_text,
@@ -311,7 +366,7 @@ async def chat_pdf(
         )
 
         return {
-            "filename": file.filename,
+            "filename": source_filename,
             "answer": answer,
         }
 
@@ -343,7 +398,8 @@ async def chat_pdf(
         )
 
     finally:
-        await file.close()
+        if file is not None:
+            await file.close()
 
 
 def _parse_requested_count(
@@ -375,7 +431,8 @@ def _parse_requested_count(
 
 @app.post("/quiz-pdf")
 async def quiz_pdf(
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(default=None),
+    storage_path: str | None = Form(default=None),
     num_questions: str | None = Form("5"),
     difficulty: str = Form("medium"),
     document_id: str | None = Form(default=None),
@@ -386,8 +443,15 @@ async def quiz_pdf(
         clean_doc_id = _optional_clean_doc_id(document_id)
         user_id = current_user.user_id
 
+        pdf_bytes, source_filename = await _resolve_pdf_input(
+            file=file,
+            storage_path=storage_path,
+            user_id=user_id,
+            expected_document_id=clean_doc_id,
+        )
         context_text, coverage_mode = await _prepare_generation_context(
-            file,
+            pdf_bytes,
+            source_filename,
             clean_doc_id,
             user_id,
         )
@@ -400,7 +464,7 @@ async def quiz_pdf(
         generated_count = len(questions)
 
         return {
-            "filename": file.filename,
+            "filename": source_filename,
             "difficulty": difficulty.strip().lower() or "medium",
             "requested_count": parsed_count,
             "generated_count": generated_count,
@@ -437,12 +501,14 @@ async def quiz_pdf(
         )
 
     finally:
-        await file.close()
+        if file is not None:
+            await file.close()
 
 
 @app.post("/flashcards-pdf")
 async def flashcards_pdf(
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(default=None),
+    storage_path: str | None = Form(default=None),
     count: str | None = Form("10"),
     document_id: str | None = Form(default=None),
     current_user: AuthenticatedUser = Depends(get_current_user),
@@ -452,8 +518,15 @@ async def flashcards_pdf(
         clean_doc_id = _optional_clean_doc_id(document_id)
         user_id = current_user.user_id
 
+        pdf_bytes, source_filename = await _resolve_pdf_input(
+            file=file,
+            storage_path=storage_path,
+            user_id=user_id,
+            expected_document_id=clean_doc_id,
+        )
         context_text, coverage_mode = await _prepare_generation_context(
-            file,
+            pdf_bytes,
+            source_filename,
             clean_doc_id,
             user_id,
         )
@@ -465,7 +538,7 @@ async def flashcards_pdf(
         generated_count = len(flashcards)
 
         return {
-            "filename": file.filename,
+            "filename": source_filename,
             "requested_count": parsed_count,
             "generated_count": generated_count,
             "complete": generated_count == parsed_count,
@@ -501,12 +574,14 @@ async def flashcards_pdf(
         )
 
     finally:
-        await file.close()
+        if file is not None:
+            await file.close()
 
 
 @app.post("/rag/documents/index", response_model=RagIndexResponse)
 async def rag_index_document(
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(default=None),
+    storage_path: str | None = Form(default=None),
     document_id: str = Form(...),
     force_reindex: bool = Form(False),
     current_user: AuthenticatedUser = Depends(get_current_user),
@@ -514,9 +589,14 @@ async def rag_index_document(
     try:
         clean_doc_id = validate_identifier(document_id, "document_id")
         user_id = current_user.user_id
-        pdf_bytes = await _read_uploaded_pdf_bytes(file)
+        pdf_bytes, source_filename = await _resolve_pdf_input(
+            file=file,
+            storage_path=storage_path,
+            user_id=user_id,
+            expected_document_id=clean_doc_id,
+        )
 
-        safe_filename = os.path.basename(file.filename or "Document.pdf") or "Document.pdf"
+        safe_filename = os.path.basename(source_filename or "Document.pdf") or "Document.pdf"
 
         return await asyncio.to_thread(
             rag_service.index_document,
@@ -549,7 +629,8 @@ async def rag_index_document(
         )
 
     finally:
-        await file.close()
+        if file is not None:
+            await file.close()
 
 
 @app.get("/rag/documents/{document_id}/status", response_model=RagDocumentStatusResponse)
