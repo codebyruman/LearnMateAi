@@ -18,7 +18,7 @@ from models.rag_models import (
 )
 from rag.embedding_service import GeminiEmbeddingService
 from rag.ingestion_service import ingest_pdf_bytes
-from rag.vector_store import VectorStore, create_vector_store
+from rag.vector_store import VectorStore, create_vector_store, resolve_vector_backend
 
 # Calibrated against live gemini-embedding-001 (768 dims):
 # - Matched/paraphrased PDF answers scored 0.6140..0.7533
@@ -59,7 +59,9 @@ class RagService:
         score_margin: float = DEFAULT_SCORE_MARGIN,
     ) -> None:
         self._init_lock = threading.RLock()
+        self._injected_vector_store = vector_store is not None
         self._vector_store = vector_store
+        self._resolved_backend: str | None = None
         self._embedding_service = embedding_service
         self._answer_generator = answer_generator
         self.min_similarity = min_similarity
@@ -76,16 +78,32 @@ class RagService:
 
     @property
     def vector_store(self) -> VectorStore:
-        if self._vector_store is None:
-            embed_svc = self.embedding_service
-            with self._init_lock:
-                if self._vector_store is None:
-                    persist_dir = os.getenv("CHROMA_PERSIST_DIR") or None
-                    self._vector_store = create_vector_store(
-                        persist_directory=persist_dir,
-                        embedding_model=embed_svc.model_name,
-                        embedding_dimensions=embed_svc.dimensions,
-                    )
+        if self._injected_vector_store and self._vector_store is not None:
+            return self._vector_store
+
+        target_backend = resolve_vector_backend()
+        if self._vector_store is not None and self._resolved_backend == target_backend:
+            return self._vector_store
+
+        embed_svc = self.embedding_service
+        with self._init_lock:
+            target_backend = resolve_vector_backend()
+            if self._vector_store is None or self._resolved_backend != target_backend:
+                old_store = self._vector_store
+                persist_dir = os.getenv("CHROMA_PERSIST_DIR") or None
+                new_store = create_vector_store(
+                    vector_backend=target_backend,
+                    persist_directory=persist_dir,
+                    embedding_model=embed_svc.model_name,
+                    embedding_dimensions=embed_svc.dimensions,
+                )
+                if old_store is not None and hasattr(old_store, "close"):
+                    try:
+                        old_store.close()
+                    except Exception:
+                        pass
+                self._vector_store = new_store
+                self._resolved_backend = target_backend
         return self._vector_store
 
     def index_document(

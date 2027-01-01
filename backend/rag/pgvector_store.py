@@ -297,6 +297,7 @@ class PgVectorStore(VectorStore):
         chunks: list[dict] = []
         seen_chunk_indices: set[int] = set()
         offset = 0
+        expected_total: int | None = None
 
         for _ in range(_MAX_PAGINATION_PAGES):
             range_end = offset + self.page_size - 1
@@ -318,13 +319,32 @@ class PgVectorStore(VectorStore):
             )
 
             if response.status_code == 416:
+                if expected_total is not None and offset < expected_total:
+                    raise VectorStoreError(
+                        "Unexpected HTTP 416 before reaching expected document chunk count."
+                    )
                 break
+
+            total_expected = self._parse_content_range_total(
+                response.headers.get("content-range")
+            )
+            if total_expected is not None:
+                if expected_total is None:
+                    expected_total = total_expected
+                elif total_expected != expected_total:
+                    raise VectorStoreError(
+                        "Document chunk count changed during pagination; please retry."
+                    )
 
             rows = self._parse_json(response, "get_document_chunks")
             if not isinstance(rows, list):
                 raise VectorStoreError("Malformed chunk list payload from vector database.")
 
             if not rows:
+                if expected_total is not None and offset < expected_total:
+                    raise VectorStoreError(
+                        "Document chunk pagination ended before reaching expected total."
+                    )
                 break
 
             added_in_page = 0
@@ -348,15 +368,20 @@ class PgVectorStore(VectorStore):
                 )
                 added_in_page += 1
 
-            total_expected = self._parse_content_range_total(
-                response.headers.get("content-range")
-            )
-            if total_expected is not None and offset + len(rows) >= total_expected:
-                break
-            if len(rows) < self.page_size or added_in_page == 0:
+            next_offset = offset + len(rows)
+            if expected_total is not None:
+                if next_offset >= expected_total:
+                    break
+                if len(rows) < self.page_size or added_in_page == 0:
+                    raise VectorStoreError(
+                        "Incomplete or stalled chunk page returned during pagination."
+                    )
+            elif len(rows) < self.page_size or added_in_page == 0:
                 break
 
-            offset += len(rows)
+            offset = next_offset
+        else:
+            raise VectorStoreError("Exceeded maximum chunk pagination pages.")
 
         chunks.sort(key=lambda item: (item["chunk_index"], item["page_number"]))
         return chunks

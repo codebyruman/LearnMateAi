@@ -15,6 +15,7 @@ import jwt
 
 import auth
 import main
+from storage_service import DownloadedStoragePdf
 from rag.embedding_service import EMBEDDING_DIMENSIONS
 from rag.ingestion_service import TextChunk
 from rag.pgvector_store import PgVectorStore
@@ -579,6 +580,227 @@ class PgVectorStoreTests(unittest.TestCase):
         finally:
             auth._request_user_jwt.reset(tok_reset)
             chroma_store.close()
+            temp_dir.cleanup()
+
+    def test_audit2_pagination_boundary_counts(self) -> None:
+        fake_db = FakeSupabasePostgrest()
+        store = PgVectorStore(supabase_url=_SUPABASE_URL, supabase_anon_key=_ANON_KEY)
+        token = self._issue_jwt(_USER_A)
+        tok_reset = auth._request_user_jwt.set(token)
+        try:
+            with self._patch_httpx(fake_db.handle):
+                for count in (0, 1, 999, 1000, 1001, 1500, 2000, 2001):
+                    doc_id = f"doc_page_{count}"
+                    if count == 0:
+                        fake_db.chunks[(_USER_A, doc_id)] = []
+                    else:
+                        chunks, vecs = _make_chunks(doc_id, _USER_A, count, prefix=f"p{count}")
+                        store.replace_document_chunks(chunks, vecs, max(1, count // 3))
+
+                    retrieved = store.get_document_chunks(doc_id, _USER_A)
+                    self.assertEqual(len(retrieved), count)
+                    self.assertEqual([c["chunk_index"] for c in retrieved], list(range(count)))
+        finally:
+            auth._request_user_jwt.reset(tok_reset)
+
+    def test_audit2_pagination_edge_cases_416_empty_final_page_and_count_change(self) -> None:
+        store = PgVectorStore(
+            supabase_url=_SUPABASE_URL,
+            supabase_anon_key=_ANON_KEY,
+            page_size=2,
+        )
+        token = self._issue_jwt(_USER_A)
+        tok_reset = auth._request_user_jwt.set(token)
+        try:
+            # 1. Exact boundary followed by empty page when Content-Range total is wildcard
+            call_count = 0
+
+            def empty_final_handler(request: httpx.Request) -> httpx.Response:
+                nonlocal call_count
+                call_count += 1
+                if call_count == 1:
+                    return httpx.Response(
+                        200,
+                        json=[
+                            {"document_id": "doc_e", "page_number": 1, "page_end": 1, "chunk_index": 0, "content": "a"},
+                            {"document_id": "doc_e", "page_number": 1, "page_end": 1, "chunk_index": 1, "content": "b"},
+                        ],
+                        headers={"content-range": "0-1/*"},
+                    )
+                return httpx.Response(200, json=[], headers={"content-range": "*/2"})
+
+            with self._patch_httpx(empty_final_handler):
+                rows = store.get_document_chunks("doc_e", _USER_A)
+                self.assertEqual([r["chunk_index"] for r in rows], [0, 1])
+
+            # 2. Unexpected 416 when earlier Content-Range promised 4 rows
+            page_calls = 0
+
+            def unexpected_416_handler(request: httpx.Request) -> httpx.Response:
+                nonlocal page_calls
+                page_calls += 1
+                if page_calls == 1:
+                    return httpx.Response(
+                        200,
+                        json=[
+                            {"document_id": "doc_u", "page_number": 1, "page_end": 1, "chunk_index": 0, "content": "a"},
+                            {"document_id": "doc_u", "page_number": 1, "page_end": 1, "chunk_index": 1, "content": "b"},
+                        ],
+                        headers={"content-range": "0-1/4"},
+                    )
+                return httpx.Response(416, json={"message": "Range Not Satisfiable"})
+
+            with self._patch_httpx(unexpected_416_handler):
+                with self.assertRaises(VectorStoreError):
+                    store.get_document_chunks("doc_u", _USER_A)
+
+            # 3. Total count changing mid-pagination raises instead of returning skewed snapshot
+            drift_calls = 0
+
+            def changing_total_handler(request: httpx.Request) -> httpx.Response:
+                nonlocal drift_calls
+                drift_calls += 1
+                if drift_calls == 1:
+                    return httpx.Response(
+                        200,
+                        json=[
+                            {"document_id": "doc_d", "page_number": 1, "page_end": 1, "chunk_index": 0, "content": "a"},
+                            {"document_id": "doc_d", "page_number": 1, "page_end": 1, "chunk_index": 1, "content": "b"},
+                        ],
+                        headers={"content-range": "0-1/4"},
+                    )
+                return httpx.Response(
+                    200,
+                    json=[
+                        {"document_id": "doc_d", "page_number": 2, "page_end": 2, "chunk_index": 2, "content": "c"},
+                        {"document_id": "doc_d", "page_number": 2, "page_end": 2, "chunk_index": 3, "content": "d"},
+                    ],
+                    headers={"content-range": "2-3/6"},
+                )
+
+            with self._patch_httpx(changing_total_handler):
+                with self.assertRaises(VectorStoreError):
+                    store.get_document_chunks("doc_d", _USER_A)
+        finally:
+            auth._request_user_jwt.reset(tok_reset)
+
+    def test_audit3_request_scoped_storage_path_isolation_across_requests_and_errors(self) -> None:
+        fake_db = FakeSupabasePostgrest()
+        pg_store = PgVectorStore(supabase_url=_SUPABASE_URL, supabase_anon_key=_ANON_KEY)
+        rag = RagService(vector_store=pg_store, embedding_service=FakeEmbeddingService())
+        pdf_storage = _build_pdf_bytes(["Storage uploaded page one."])
+        pdf_local = _build_pdf_bytes(["Local multipart upload page one."])
+        tok_a = self._issue_jwt(_USER_A)
+        storage_path_a = f"{_USER_A}/doc_storage.pdf"
+
+        async def fake_download(*args, **kwargs):
+            return DownloadedStoragePdf(
+                pdf_bytes=pdf_storage,
+                filename="doc_storage.pdf",
+                storage_path=storage_path_a,
+            )
+
+        env = {
+            "APP_ENV": "production",
+            "SUPABASE_URL": _SUPABASE_URL,
+            "SUPABASE_ANON_KEY": _ANON_KEY,
+            "GEMINI_API_KEY": "",
+        }
+        with patch.dict(os.environ, env):
+            with patch.object(jwt.PyJWKClient, "fetch_data", return_value={"keys": [self.ec_jwk]}):
+                with self._patch_httpx(fake_db.handle):
+                    with patch.object(main, "rag_service", rag), patch.object(
+                        main, "download_user_pdf", side_effect=fake_download
+                    ):
+                        # 1. Storage request sets request-scoped storage_path
+                        res1 = self.client.post(
+                            "/rag/documents/index",
+                            data={"document_id": "doc_storage", "storage_path": storage_path_a},
+                            headers={"Authorization": f"Bearer {tok_a}"},
+                        )
+                        self.assertEqual(res1.status_code, 200)
+                        self.assertEqual(
+                            fake_db.documents[(_USER_A, "doc_storage")]["storage_path"],
+                            storage_path_a,
+                        )
+                        self.assertIsNone(auth.get_current_request_storage_path())
+                        self.assertIsNone(auth.get_current_request_jwt())
+
+                        # 2. Subsequent local multipart upload on same worker must NOT inherit prior storage_path
+                        seen_ctx_paths: list[str | None] = []
+                        orig_replace = pg_store.replace_document_chunks
+
+                        def spy_replace(*args, **kwargs):
+                            seen_ctx_paths.append(auth.get_current_request_storage_path())
+                            return orig_replace(*args, **kwargs)
+
+                        with patch.object(pg_store, "replace_document_chunks", side_effect=spy_replace):
+                            res2 = self.client.post(
+                                "/rag/documents/index",
+                                files={"file": ("local.pdf", pdf_local, "application/pdf")},
+                                data={"document_id": "doc_local"},
+                                headers={"Authorization": f"Bearer {tok_a}"},
+                            )
+                        self.assertEqual(res2.status_code, 200)
+                        self.assertEqual(seen_ctx_paths, [None])
+                        self.assertEqual(
+                            fake_db.documents[(_USER_A, "doc_local")]["storage_path"],
+                            f"{_USER_A}/doc_local.pdf",
+                        )
+                        self.assertIsNone(auth.get_current_request_storage_path())
+
+                        # 3. Exception after Storage path assignment still resets both ContextVars
+                        with patch.object(rag, "index_document", side_effect=RuntimeError("boom")):
+                            res3 = self.client.post(
+                                "/rag/documents/index",
+                                data={"document_id": "doc_err", "storage_path": storage_path_a},
+                                headers={"Authorization": f"Bearer {tok_a}"},
+                            )
+                            self.assertEqual(res3.status_code, 502)
+                            self.assertIsNone(auth.get_current_request_storage_path())
+                            self.assertIsNone(auth.get_current_request_jwt())
+
+    def test_audit5_backend_selection_conflicts_and_lazy_rag_service_refresh(self) -> None:
+        with patch.dict(os.environ, {"APP_ENV": "test", "VECTOR_BACKEND": "", "VERCEL": "", "VERCEL_ENV": ""}):
+            self.assertEqual(resolve_vector_backend(), "chroma")
+
+        for conflict_env in (
+            {"APP_ENV": "development", "VERCEL": "1", "VERCEL_ENV": "", "VECTOR_BACKEND": ""},
+            {"APP_ENV": "development", "VERCEL": "1", "VERCEL_ENV": "preview", "VECTOR_BACKEND": ""},
+            {"APP_ENV": "test", "VERCEL_ENV": "production", "VECTOR_BACKEND": ""},
+        ):
+            with patch.dict(os.environ, conflict_env):
+                self.assertEqual(resolve_vector_backend(), "pgvector")
+
+        temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        rag = RagService(embedding_service=FakeEmbeddingService())
+        try:
+            with patch.dict(
+                os.environ,
+                {
+                    "APP_ENV": "development",
+                    "VECTOR_BACKEND": "",
+                    "VERCEL": "",
+                    "VERCEL_ENV": "",
+                    "CHROMA_PERSIST_DIR": temp_dir.name,
+                },
+            ):
+                dev_store = rag.vector_store
+                self.assertIsInstance(dev_store, ChromaVectorStore)
+
+            # Switching to production/preview refreshes away from cached ChromaVectorStore
+            with patch.dict(
+                os.environ,
+                {
+                    "APP_ENV": "production",
+                    "VECTOR_BACKEND": "",
+                    "SUPABASE_URL": _SUPABASE_URL,
+                    "SUPABASE_ANON_KEY": _ANON_KEY,
+                },
+            ):
+                prod_store = rag.vector_store
+                self.assertIsInstance(prod_store, PgVectorStore)
+        finally:
             temp_dir.cleanup()
 
 
