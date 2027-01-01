@@ -236,7 +236,14 @@ class PgVectorStoreTests(unittest.TestCase):
         auth.clear_jwks_cache()
         self.client = TestClient(main.app)
 
+        async def _allow_rl(bucket: str):
+            return (True, 10, 0)
+
+        self._rl_patcher = patch("rate_limit.consume_user_rate_limit", side_effect=_allow_rl)
+        self._rl_patcher.start()
+
     def tearDown(self) -> None:
+        self._rl_patcher.stop()
         auth.clear_jwks_cache()
 
     def _issue_jwt(self, user_id: str = _USER_A) -> str:
@@ -439,7 +446,6 @@ class PgVectorStoreTests(unittest.TestCase):
 
         env = {
             "APP_ENV": "production",
-            "RATE_LIMIT_ENABLED": "false",
             "VECTOR_BACKEND": "pgvector",
             "SUPABASE_URL": _SUPABASE_URL,
             "SUPABASE_ANON_KEY": _ANON_KEY,
@@ -703,7 +709,6 @@ class PgVectorStoreTests(unittest.TestCase):
 
         env = {
             "APP_ENV": "production",
-            "RATE_LIMIT_ENABLED": "false",
             "SUPABASE_URL": _SUPABASE_URL,
             "SUPABASE_ANON_KEY": _ANON_KEY,
             "GEMINI_API_KEY": "",

@@ -56,15 +56,15 @@ RATE_LIMIT_POLICIES: dict[str, RateLimitPolicy] = {
 def is_rate_limiting_enabled() -> bool:
     """
     Determine whether persistent Supabase rate limiting is active.
-    - Production / Vercel: enabled by default (fail closed) unless explicitly set false.
-    - Local development (`is_development_mode()`): disabled by default unless opted in.
+    - Non-development / Production / Vercel Preview: ALWAYS enabled (fail closed).
+      RATE_LIMIT_ENABLED=false cannot disable enforcement outside local dev.
+    - Local development (`is_development_mode()`): disabled by default for offline
+      workflows unless explicitly enabled via RATE_LIMIT_ENABLED=true.
     """
+    if not is_development_mode():
+        return True
     raw = os.getenv("RATE_LIMIT_ENABLED", "").strip().lower()
-    if is_development_mode():
-        return raw in {"1", "true", "yes", "on"}
-    if raw in {"0", "false", "no", "off"}:
-        return False
-    return True
+    return raw in {"1", "true", "yes", "on"}
 
 
 def _parse_rpc_result(payload: object) -> tuple[bool, int, int]:

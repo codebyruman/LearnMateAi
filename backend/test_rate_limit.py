@@ -14,6 +14,7 @@ import jwt
 import auth
 import main
 import rate_limit
+from storage_service import DownloadedStoragePdf
 
 _SUPABASE_URL = "https://learnmate-ratelimit-test.supabase.co"
 _ANON_KEY = "test-anon-key-not-secret"
@@ -439,6 +440,143 @@ class RateLimitTests(unittest.TestCase):
                         )
                         self.assertEqual(len(fake_rpc.seen_requests), before_ask + 1)
                         self.assertEqual(fake_rpc.seen_requests[-1][1]["p_bucket"], "ai_chat")
+
+    def test_audit1_sql_migration_security_definer_hardening_and_privileges(self) -> None:
+        sql_path = os.path.abspath(
+            os.path.join(
+                os.path.dirname(__file__),
+                "..",
+                "docs",
+                "deployment",
+                "002_phase2_rate_limiting.sql",
+            )
+        )
+        with open(sql_path, "r", encoding="utf-8") as handle:
+            sql = handle.read()
+
+        lower_sql = sql.lower()
+        self.assertIn("create table if not exists public.api_rate_limits", lower_sql)
+        self.assertIn("alter table public.api_rate_limits enable row level security", lower_sql)
+        self.assertIn("revoke all on table public.api_rate_limits from public, anon, authenticated", lower_sql)
+        self.assertIn("grant select on table public.api_rate_limits to authenticated", lower_sql)
+        self.assertIn("for select to authenticated", lower_sql)
+        self.assertNotIn("for insert", lower_sql)
+        self.assertNotIn("for update", lower_sql)
+        self.assertNotIn("for delete", lower_sql)
+        self.assertNotIn("for all", lower_sql)
+
+        # SECURITY DEFINER hardening checks on public.consume_rate_limit
+        self.assertIn("create or replace function public.consume_rate_limit(", lower_sql)
+        self.assertNotIn("p_user_id", lower_sql)
+        self.assertIn("security definer", lower_sql)
+        self.assertIn("set search_path = ''", lower_sql)
+        self.assertIn("v_uid uuid := auth.uid();", lower_sql)
+        self.assertIn("if v_uid is null then", lower_sql)
+        self.assertIn("errcode = '42501'", lower_sql)
+        self.assertIn("from public.api_rate_limits", lower_sql)
+        self.assertIn("insert into public.api_rate_limits", lower_sql)
+        self.assertIn(
+            "revoke all on function public.consume_rate_limit(text, integer, integer, integer, integer)\n  from public, anon;",
+            lower_sql,
+        )
+        self.assertIn(
+            "grant execute on function public.consume_rate_limit(text, integer, integer, integer, integer)\n  to authenticated;",
+            lower_sql,
+        )
+
+    def test_audit2_production_and_preview_cannot_disable_rate_limiting(self) -> None:
+        cases = [
+            # (env_overrides, expected_enabled)
+            ({"APP_ENV": "development", "RATE_LIMIT_ENABLED": "", "VERCEL": "", "VERCEL_ENV": ""}, False),
+            ({"APP_ENV": "development", "RATE_LIMIT_ENABLED": "true", "VERCEL": "", "VERCEL_ENV": ""}, True),
+            ({"APP_ENV": "production", "RATE_LIMIT_ENABLED": "", "VERCEL": "", "VERCEL_ENV": ""}, True),
+            ({"APP_ENV": "production", "RATE_LIMIT_ENABLED": "false", "VERCEL": "", "VERCEL_ENV": ""}, True),
+            ({"APP_ENV": "development", "VERCEL_ENV": "preview", "RATE_LIMIT_ENABLED": ""}, True),
+            ({"APP_ENV": "development", "VERCEL_ENV": "preview", "RATE_LIMIT_ENABLED": "false"}, True),
+            ({"APP_ENV": "development", "VERCEL_ENV": "production", "RATE_LIMIT_ENABLED": ""}, True),
+            ({"APP_ENV": "development", "VERCEL_ENV": "production", "RATE_LIMIT_ENABLED": "false"}, True),
+            ({"APP_ENV": "development", "VERCEL": "1", "VERCEL_ENV": "", "RATE_LIMIT_ENABLED": "false"}, True),
+            ({"APP_ENV": "production", "VERCEL_ENV": "development", "RATE_LIMIT_ENABLED": "false"}, True),
+        ]
+        for env, expected in cases:
+            with patch.dict(os.environ, env):
+                self.assertEqual(rate_limit.is_rate_limiting_enabled(), expected, f"Failed for {env}")
+
+        # Verify HTTP call in production with RATE_LIMIT_ENABLED=false STILL enforces quota
+        tok_a = self._issue_jwt(_USER_A)
+        fake_rpc = FakeRateLimitRpc()
+        env_disabled = dict(self._prod_env())
+        env_disabled["RATE_LIMIT_ENABLED"] = "false"
+
+        with patch.dict(os.environ, env_disabled):
+            with patch.object(jwt.PyJWKClient, "fetch_data", return_value={"keys": [self.ec_jwk]}):
+                with self._patch_rate_limit_http(fake_rpc.handle):
+                    with (
+                        patch("main.extract_pdf_text", return_value="OS notes"),
+                        patch("main.generate_pdf_quiz", return_value=[]),
+                    ):
+                        for _ in range(rate_limit.RATE_LIMIT_POLICIES["ai_heavy"].max_requests):
+                            self.assertEqual(self._post_quiz(tok_a).status_code, 200)
+                        blocked = self._post_quiz(tok_a)
+                        self.assertEqual(blocked.status_code, 429)
+
+        # Missing Supabase config with RATE_LIMIT_ENABLED=false in preview fails closed (503)
+        with patch.dict(
+            os.environ,
+            {
+                "APP_ENV": "development",
+                "VERCEL_ENV": "preview",
+                "RATE_LIMIT_ENABLED": "false",
+                "SUPABASE_URL": _SUPABASE_URL,
+                "SUPABASE_ANON_KEY": "",
+            },
+        ):
+            with patch.object(jwt.PyJWKClient, "fetch_data", return_value={"keys": [self.ec_jwk]}):
+                with patch("main.generate_pdf_quiz") as mock_quiz:
+                    res = self._post_quiz(tok_a)
+                    self.assertEqual(res.status_code, 503)
+                    self.assertEqual(mock_quiz.call_count, 0)
+
+    def test_audit3_rejected_request_prevents_storage_download_and_gemini_calls(self) -> None:
+        tok_a = self._issue_jwt(_USER_A)
+        fake_rpc = FakeRateLimitRpc()
+        # Pre-exhaust BOTH ai_chat (15) and rag_index (10) windows for _USER_A
+        now = fake_rpc.now_epoch
+        chat_start = (now // 300) * 300
+        fake_rpc.rows[(_USER_A, "ai_chat:w300", chat_start)] = {"count": 15, "expires_at": chat_start + 300}
+        idx_start = (now // 600) * 600
+        fake_rpc.rows[(_USER_A, "rag_index:w600", idx_start)] = {"count": 10, "expires_at": idx_start + 600}
+
+        async def fail_if_downloaded(*args, **kwargs):
+            return DownloadedStoragePdf(pdf_bytes=b"%PDF-1.4", filename="a.pdf", storage_path=f"{_USER_A}/doc_s.pdf")
+
+        with patch.dict(os.environ, self._prod_env()):
+            with patch.object(jwt.PyJWKClient, "fetch_data", return_value={"keys": [self.ec_jwk]}):
+                with self._patch_rate_limit_http(fake_rpc.handle):
+                    with (
+                        patch.object(main, "download_user_pdf", side_effect=fail_if_downloaded) as mock_dl,
+                        patch("main.extract_pdf_text") as mock_extract,
+                        patch("main.generate_pdf_summary") as mock_summary,
+                        patch.object(main.rag_service, "index_document") as mock_index,
+                    ):
+                        res_sum = self.client.post(
+                            "/summarize-pdf",
+                            data={"storage_path": f"{_USER_A}/doc_s.pdf"},
+                            headers={"Authorization": f"Bearer {tok_a}"},
+                        )
+                        res_idx = self.client.post(
+                            "/rag/documents/index",
+                            data={"document_id": "doc_s", "storage_path": f"{_USER_A}/doc_s.pdf"},
+                            headers={"Authorization": f"Bearer {tok_a}"},
+                        )
+                        self.assertEqual(res_sum.status_code, 429)
+                        self.assertEqual(res_idx.status_code, 429)
+                        self.assertGreater(int(res_sum.headers["retry-after"]), 0)
+                        self.assertGreater(int(res_idx.headers["retry-after"]), 0)
+                        self.assertEqual(mock_dl.call_count, 0)
+                        self.assertEqual(mock_extract.call_count, 0)
+                        self.assertEqual(mock_summary.call_count, 0)
+                        self.assertEqual(mock_index.call_count, 0)
 
 
 if __name__ == "__main__":

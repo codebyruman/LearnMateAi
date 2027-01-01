@@ -58,13 +58,19 @@ class StorageIntegrationTests(unittest.TestCase):
         self.client = TestClient(main.app)
         self.valid_pdf = _make_pdf_bytes()
 
+        async def _allow_rl(bucket: str):
+            return (True, 10, 0)
+
+        self._rl_patcher = patch("rate_limit.consume_user_rate_limit", side_effect=_allow_rl)
+        self._rl_patcher.start()
+
     def tearDown(self) -> None:
+        self._rl_patcher.stop()
         auth.clear_jwks_cache()
 
     def _prod_env(self) -> dict[str, str]:
         return {
             "APP_ENV": "production",
-            "RATE_LIMIT_ENABLED": "false",
             "SUPABASE_URL": _SUPABASE_URL,
             "SUPABASE_ANON_KEY": _ANON_KEY,
         }
