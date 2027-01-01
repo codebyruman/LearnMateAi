@@ -116,6 +116,22 @@ class AuthenticatedApiClient {
     );
   }
 
+  /// Sends URL-encoded form data (e.g. `storage_path` + request fields) without
+  /// uploading raw PDF bytes, retrying once on `HTTP 401` after token refresh.
+  Future<http.Response> postForm(
+    Uri uri, {
+    required Map<String, String> fields,
+    Duration timeout = const Duration(minutes: 3),
+    http.Client? client,
+  }) {
+    return _executeWithAuthRetry(
+      timeout: timeout,
+      client: client,
+      sendAttempt: (activeClient, headers) =>
+          activeClient.post(uri, headers: headers, body: fields),
+    );
+  }
+
   Future<http.Response> delete(
     Uri uri, {
     Duration timeout = const Duration(seconds: 12),

@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import '../core/constants/api_constants.dart';
 import '../models/flashcard.dart';
 import 'authenticated_api_client.dart';
+import 'document_storage_service.dart';
+import 'pdf_storage_service.dart';
 
 typedef FlashcardGenerationResult = ({
   List<Flashcard> flashcards,
@@ -20,16 +22,20 @@ class AiFlashcardsService {
   static Future<List<Flashcard>> generateFlashcards({
     required String documentId,
     required String filePath,
+    String? storagePath,
     int count = 10,
     http.Client? client,
     AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final result = await generateFlashcardsWithMeta(
       documentId: documentId,
       filePath: filePath,
+      storagePath: storagePath,
       count: count,
       client: client,
       apiClient: apiClient,
+      pdfStorage: pdfStorage,
     );
     return result.flashcards;
   }
@@ -37,9 +43,11 @@ class AiFlashcardsService {
   static Future<FlashcardGenerationResult> generateFlashcardsWithMeta({
     required String documentId,
     required String filePath,
+    String? storagePath,
     int count = 10,
     http.Client? client,
     AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     if (count < minCards || count > maxCards) {
       throw Exception(
@@ -47,24 +55,19 @@ class AiFlashcardsService {
       );
     }
 
-    final api = apiClient ?? AuthenticatedApiClient.instance;
     final uri = Uri.parse('${ApiConstants.baseUrl}/flashcards-pdf');
 
     try {
-      final response = await api.sendMultipart(
-        () async {
-          final request = http.MultipartRequest('POST', uri);
-          request.fields['count'] = count.toString();
-          if (documentId.trim().isNotEmpty) {
-            request.fields['document_id'] = documentId.trim();
-          }
-          request.files.add(
-            await http.MultipartFile.fromPath('file', filePath),
-          );
-          return request;
-        },
+      final response = await DocumentStorageService.sendPdfAiRequest(
+        uri: uri,
+        filePath: filePath,
+        documentId: documentId,
+        storagePath: storagePath,
+        fields: {'count': count.toString()},
         timeout: const Duration(minutes: 4),
         client: client,
+        apiClient: apiClient,
+        pdfStorage: pdfStorage,
       );
 
       final responseData =

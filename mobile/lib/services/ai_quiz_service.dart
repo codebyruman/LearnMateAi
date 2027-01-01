@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import '../core/constants/api_constants.dart';
 import '../models/quiz_question.dart';
 import 'authenticated_api_client.dart';
+import 'document_storage_service.dart';
+import 'pdf_storage_service.dart';
 
 typedef QuizGenerationResult = ({
   List<QuizQuestion> questions,
@@ -20,18 +22,22 @@ class AiQuizService {
   static Future<List<QuizQuestion>> generateQuiz({
     required String filePath,
     String? documentId,
+    String? storagePath,
     int numQuestions = 5,
     String difficulty = 'medium',
     http.Client? client,
     AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final result = await generateQuizWithMeta(
       filePath: filePath,
       documentId: documentId,
+      storagePath: storagePath,
       numQuestions: numQuestions,
       difficulty: difficulty,
       client: client,
       apiClient: apiClient,
+      pdfStorage: pdfStorage,
     );
     return result.questions;
   }
@@ -39,10 +45,12 @@ class AiQuizService {
   static Future<QuizGenerationResult> generateQuizWithMeta({
     required String filePath,
     String? documentId,
+    String? storagePath,
     int numQuestions = 5,
     String difficulty = 'medium',
     http.Client? client,
     AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     if (numQuestions < minQuestions || numQuestions > maxQuestions) {
       throw Exception(
@@ -50,25 +58,22 @@ class AiQuizService {
       );
     }
 
-    final api = apiClient ?? AuthenticatedApiClient.instance;
     final uri = Uri.parse('${ApiConstants.baseUrl}/quiz-pdf');
 
     try {
-      final response = await api.sendMultipart(
-        () async {
-          final request = http.MultipartRequest('POST', uri);
-          request.fields['num_questions'] = numQuestions.toString();
-          request.fields['difficulty'] = difficulty;
-          if (documentId != null && documentId.trim().isNotEmpty) {
-            request.fields['document_id'] = documentId.trim();
-          }
-          request.files.add(
-            await http.MultipartFile.fromPath('file', filePath),
-          );
-          return request;
+      final response = await DocumentStorageService.sendPdfAiRequest(
+        uri: uri,
+        filePath: filePath,
+        documentId: documentId,
+        storagePath: storagePath,
+        fields: {
+          'num_questions': numQuestions.toString(),
+          'difficulty': difficulty,
         },
         timeout: const Duration(minutes: 4),
         client: client,
+        apiClient: apiClient,
+        pdfStorage: pdfStorage,
       );
 
       final responseData =

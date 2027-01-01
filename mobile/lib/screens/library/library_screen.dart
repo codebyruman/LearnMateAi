@@ -108,12 +108,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     int savedCount = 0;
     int failedCount = 0;
+    String? firstFailureMessage;
 
     for (final file in files) {
       try {
         final filePath = file.path;
         if (filePath == null) {
           failedCount++;
+          firstFailureMessage ??= 'Selected file path is unavailable.';
           continue;
         }
 
@@ -123,8 +125,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         );
         savedCount++;
       } catch (error) {
-        debugPrint('PDF SAVE ERROR: $error');
+        debugPrint('PDF SAVE ERROR (${error.runtimeType})');
         failedCount++;
+        firstFailureMessage ??= error.toString();
       }
     }
 
@@ -134,14 +137,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     setState(() => isUploading = false);
 
+    final statusMessage = failedCount == 0
+        ? '$savedCount PDF(s) saved successfully!'
+        : (savedCount == 0 && firstFailureMessage != null
+            ? firstFailureMessage
+            : '$savedCount saved, $failedCount failed.');
+
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          failedCount == 0
-              ? '$savedCount PDF(s) saved successfully!'
-              : '$savedCount saved, $failedCount failed.',
-        ),
-      ),
+      SnackBar(content: Text(statusMessage)),
     );
   }
 

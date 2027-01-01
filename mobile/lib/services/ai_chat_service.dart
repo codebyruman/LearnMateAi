@@ -7,7 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/api_constants.dart';
 import '../models/chat_message.dart';
 import 'authenticated_api_client.dart';
+import 'document_storage_service.dart';
 import 'local_storage_scope.dart';
+import 'pdf_storage_service.dart';
 
 class RagIndexStatus {
   final String documentId;
@@ -84,8 +86,10 @@ class AiChatService {
     String documentId, {
     http.Client? client,
     AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final api = apiClient ?? AuthenticatedApiClient.instance;
+    final storage = pdfStorage ?? PdfStorageService.instance;
     final uri = Uri.parse(
       '${ApiConstants.baseUrl}/rag/documents/${Uri.encodeComponent(documentId)}/status',
     );
@@ -99,6 +103,7 @@ class AiChatService {
       final data = AuthenticatedApiClient.decodeJsonSafely(response.body);
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
         unawaited(flushPendingDeletions(client: client, apiClient: api));
+        unawaited(storage.flushPendingStorageDeletions());
         return RagIndexStatus.fromJson(data);
       }
       throw Exception(
@@ -116,29 +121,43 @@ class AiChatService {
   static Future<RagIndexResult> indexDocument({
     required String documentId,
     required String filePath,
+    String? storagePath,
+    String? filename,
     bool forceReindex = false,
     http.Client? client,
     AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final api = apiClient ?? AuthenticatedApiClient.instance;
+    final storage = pdfStorage ?? PdfStorageService.instance;
     final uri = Uri.parse('${ApiConstants.baseUrl}/rag/documents/index');
+    final effectiveFilename = filename?.trim().isNotEmpty == true
+        ? filename!.trim()
+        : await DocumentStorageService.resolveDocumentFilename(
+            documentId: documentId,
+            filePath: filePath,
+          );
 
     try {
-      final response = await api.sendMultipart(
-        () async {
-          final request = http.MultipartRequest('POST', uri);
-          request.fields['document_id'] = documentId;
-          request.fields['force_reindex'] = forceReindex.toString();
-          request.files.add(await http.MultipartFile.fromPath('file', filePath));
-          return request;
+      final response = await DocumentStorageService.sendPdfAiRequest(
+        uri: uri,
+        filePath: filePath,
+        documentId: documentId,
+        storagePath: storagePath,
+        fields: {
+          'force_reindex': forceReindex.toString(),
+          if (api.isCloudAuthRequired) 'filename': effectiveFilename,
         },
         timeout: const Duration(minutes: 3),
         client: client,
+        apiClient: api,
+        pdfStorage: storage,
       );
       final data = AuthenticatedApiClient.decodeJsonSafely(response.body);
 
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
         unawaited(flushPendingDeletions(client: client, apiClient: api));
+        unawaited(storage.flushPendingStorageDeletions());
         return RagIndexResult.fromJson(data);
       }
 
@@ -160,10 +179,12 @@ class AiChatService {
     required String documentId,
     required String filePath,
     required String question,
+    String? storagePath,
     List<ChatMessage> history = const [],
     int topK = 5,
     http.Client? client,
     AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final cleanedQuestion = question.trim();
     if (cleanedQuestion.isEmpty) {
@@ -203,9 +224,11 @@ class AiChatService {
         await indexDocument(
           documentId: documentId,
           filePath: filePath,
+          storagePath: storagePath,
           forceReindex: response.statusCode == 422,
           client: client,
           apiClient: api,
+          pdfStorage: pdfStorage,
         );
         response = await sendAsk();
       }
@@ -333,30 +356,36 @@ class AiChatService {
     }
   }
 
-  /// Legacy stateless multipart fallback kept for backward compatibility.
+  /// Sends a stateless `/chat-pdf` query using `storage_path` in cloud mode or
+  /// multipart file upload in local development mode.
   static Future<String> askPdfQuestion({
     required String filePath,
     required String question,
+    String? documentId,
+    String? storagePath,
     List<ChatMessage> history = const [],
     http.Client? client,
     AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
-    final api = apiClient ?? AuthenticatedApiClient.instance;
     final uri = Uri.parse('${ApiConstants.baseUrl}/chat-pdf');
 
     try {
-      final response = await api.sendMultipart(
-        () async {
-          final request = http.MultipartRequest('POST', uri);
-          request.fields['question'] = question;
-          request.fields['history'] = jsonEncode(
+      final response = await DocumentStorageService.sendPdfAiRequest(
+        uri: uri,
+        filePath: filePath,
+        documentId: documentId,
+        storagePath: storagePath,
+        fields: {
+          'question': question,
+          'history': jsonEncode(
             history.map((m) => {'role': m.role, 'text': m.text}).toList(),
-          );
-          request.files.add(await http.MultipartFile.fromPath('file', filePath));
-          return request;
+          ),
         },
         timeout: const Duration(minutes: 2),
         client: client,
+        apiClient: apiClient,
+        pdfStorage: pdfStorage,
       );
       final responseData =
           AuthenticatedApiClient.decodeJsonSafely(response.body);

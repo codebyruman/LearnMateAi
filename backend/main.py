@@ -202,14 +202,17 @@ async def _prepare_generation_context(
 async def summarize_pdf(
     file: UploadFile | None = File(default=None),
     storage_path: str | None = Form(default=None),
+    document_id: str | None = Form(default=None),
     current_user: AuthenticatedUser = Depends(require_rate_limit("ai_chat")),
 ):
 
     try:
+        clean_doc_id = _optional_clean_doc_id(document_id)
         pdf_bytes, source_filename = await _resolve_pdf_input(
             file=file,
             storage_path=storage_path,
             user_id=current_user.user_id,
+            expected_document_id=clean_doc_id,
         )
         extracted_text = await asyncio.to_thread(extract_pdf_text, pdf_bytes)
 
@@ -352,6 +355,7 @@ async def study_companion(
 async def chat_pdf(
     file: UploadFile | None = File(default=None),
     storage_path: str | None = Form(default=None),
+    document_id: str | None = Form(default=None),
     question: str = Form(...),
     history: str = Form("[]"),
     current_user: AuthenticatedUser = Depends(require_rate_limit("ai_chat")),
@@ -370,10 +374,12 @@ async def chat_pdf(
         except json.JSONDecodeError:
             parsed_history = []
 
+        clean_doc_id = _optional_clean_doc_id(document_id)
         pdf_bytes, source_filename = await _resolve_pdf_input(
             file=file,
             storage_path=storage_path,
             user_id=current_user.user_id,
+            expected_document_id=clean_doc_id,
         )
         extracted_text = await asyncio.to_thread(extract_pdf_text, pdf_bytes)
         answer = await asyncio.to_thread(
@@ -593,6 +599,7 @@ async def rag_index_document(
     storage_path: str | None = Form(default=None),
     document_id: str = Form(...),
     force_reindex: bool = Form(False),
+    filename: str | None = Form(default=None),
     current_user: AuthenticatedUser = Depends(require_rate_limit("rag_index")),
 ):
     try:
@@ -605,7 +612,12 @@ async def rag_index_document(
             expected_document_id=clean_doc_id,
         )
 
-        safe_filename = os.path.basename(source_filename or "Document.pdf") or "Document.pdf"
+        requested_name = (
+            os.path.basename(filename.strip())
+            if filename and filename.strip()
+            else os.path.basename(source_filename or "Document.pdf")
+        )
+        safe_filename = requested_name or "Document.pdf"
 
         return await asyncio.to_thread(
             rag_service.index_document,

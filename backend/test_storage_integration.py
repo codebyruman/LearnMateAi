@@ -460,6 +460,62 @@ class StorageIntegrationTests(unittest.TestCase):
         finally:
             isolated_tmp.cleanup()
 
+    def test_23_filename_preserved_on_rag_index_and_doc_id_validated_on_summarize_chat(self) -> None:
+        store_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        store = ChromaVectorStore(persist_directory=store_dir.name)
+        embedder = FakeEmbeddingService()
+        test_rag = RagService(
+            vector_store=store,
+            embedding_service=embedder,
+            answer_generator=lambda q, c, history=None: {"grounded": True, "answer": "OK"},
+        )
+        storage_pdf = _make_pdf_bytes("Distributed systems consensus uses Raft or Paxos.")
+        token = self._issue_jwt(_USER_A)
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, content=storage_pdf)
+
+        try:
+            with patch.dict(os.environ, self._prod_env()):
+                with patch.object(jwt.PyJWKClient, "fetch_data", return_value={"keys": [self.ec_jwk]}):
+                    with self._patch_mock_storage(handler):
+                        with patch.object(main, "rag_service", test_rag):
+                            idx_res = self.client.post(
+                                "/rag/documents/index",
+                                data={
+                                    "document_id": "173570001234",
+                                    "storage_path": f"{_USER_A}/173570001234.pdf",
+                                    "filename": "Distributed_Systems_Lecture.pdf",
+                                },
+                                headers={"Authorization": f"Bearer {token}"},
+                            )
+                            self.assertEqual(idx_res.status_code, 200)
+                            self.assertEqual(idx_res.json()["filename"], "Distributed_Systems_Lecture.pdf")
+
+                            bad_sum = self.client.post(
+                                "/summarize-pdf",
+                                data={
+                                    "document_id": "expected_doc",
+                                    "storage_path": f"{_USER_A}/other_doc.pdf",
+                                },
+                                headers={"Authorization": f"Bearer {token}"},
+                            )
+                            self.assertEqual(bad_sum.status_code, 400)
+
+                            bad_chat = self.client.post(
+                                "/chat-pdf",
+                                data={
+                                    "document_id": "expected_doc",
+                                    "storage_path": f"{_USER_A}/other_doc.pdf",
+                                    "question": "Hello?",
+                                },
+                                headers={"Authorization": f"Bearer {token}"},
+                            )
+                            self.assertEqual(bad_chat.status_code, 400)
+        finally:
+            store.close()
+            store_dir.cleanup()
+
 
 if __name__ == "__main__":
     unittest.main()

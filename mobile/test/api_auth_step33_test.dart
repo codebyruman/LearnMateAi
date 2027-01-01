@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:mobile/models/chat_message.dart';
 import 'package:mobile/services/ai_chat_service.dart';
@@ -14,7 +15,39 @@ import 'package:mobile/services/ai_quiz_service.dart';
 import 'package:mobile/services/ai_summary_service.dart';
 import 'package:mobile/services/auth_service.dart';
 import 'package:mobile/services/authenticated_api_client.dart';
+import 'package:mobile/services/pdf_storage_service.dart';
 import 'package:mobile/services/supabase_service.dart';
+
+class _NoopStorageGateway implements SupabaseStorageGateway {
+  @override
+  Future<void> deleteDocumentMetadata({
+    required String documentId,
+    required String userId,
+  }) async {}
+
+  @override
+  Future<bool> objectExists(String storagePath) async => true;
+
+  @override
+  Future<void> removeObjects(List<String> storagePaths) async {}
+
+  @override
+  Future<void> uploadPdf({
+    required String storagePath,
+    required File file,
+    required Map<String, dynamic> metadata,
+    StorageRetryController? retryController,
+  }) async {}
+
+  @override
+  Future<void> upsertDocumentMetadata({
+    required String documentId,
+    required String userId,
+    required String title,
+    required String storagePath,
+    required int fileSizeBytes,
+  }) async {}
+}
 
 class _FakeAuthGateway implements AuthGateway {
   _FakeAuthGateway({AuthSessionInfo? initialSession})
@@ -142,6 +175,12 @@ void main() {
           getBaseUrl: () => 'https://learnmate-ai-backend-three.vercel.app',
           isDebugBuild: false,
         );
+        final pdfStorage = PdfStorageService(
+          gateway: _NoopStorageGateway(),
+          authService: auth,
+          apiClient: apiClient,
+          isSupabaseReady: () => true,
+        );
 
         final recorded = <Map<String, dynamic>>[];
 
@@ -256,17 +295,21 @@ void main() {
 
         await AiSummaryService.summarizePdf(
           filePath: pdfPath,
+          documentId: 'doc-1',
           client: mockClient,
           apiClient: apiClient,
+          pdfStorage: pdfStorage,
         );
         await AiSummaryService.generateStudyCompanion(
           filePath: pdfPath,
           documentId: 'doc-1',
           client: mockClient,
           apiClient: apiClient,
+          pdfStorage: pdfStorage,
         );
         await AiChatService.askPdfQuestion(
           filePath: pdfPath,
+          documentId: 'doc-1',
           question: 'Summarize chapter 1',
           history: [
             ChatMessage(
@@ -279,6 +322,7 @@ void main() {
           ],
           client: mockClient,
           apiClient: apiClient,
+          pdfStorage: pdfStorage,
         );
         await AiQuizService.generateQuizWithMeta(
           filePath: pdfPath,
@@ -286,6 +330,7 @@ void main() {
           numQuestions: 1,
           client: mockClient,
           apiClient: apiClient,
+          pdfStorage: pdfStorage,
         );
         await AiFlashcardsService.generateFlashcardsWithMeta(
           documentId: 'doc-1',
@@ -293,17 +338,20 @@ void main() {
           count: 1,
           client: mockClient,
           apiClient: apiClient,
+          pdfStorage: pdfStorage,
         );
         await AiChatService.indexDocument(
           documentId: 'doc-1',
           filePath: pdfPath,
           client: mockClient,
           apiClient: apiClient,
+          pdfStorage: pdfStorage,
         );
         await AiChatService.getDocumentStatus(
           'doc-1',
           client: mockClient,
           apiClient: apiClient,
+          pdfStorage: pdfStorage,
         );
         final ragAnswer = await AiChatService.askWithRag(
           documentId: 'doc-1',
@@ -311,6 +359,7 @@ void main() {
           question: 'Explain topic A',
           client: mockClient,
           apiClient: apiClient,
+          pdfStorage: pdfStorage,
         );
         await AiChatService.deleteIndexedDocument(
           'doc-1',
@@ -498,11 +547,20 @@ void main() {
           );
         });
 
+        final pdfStorage = PdfStorageService(
+          gateway: _NoopStorageGateway(),
+          authService: auth,
+          apiClient: apiClient,
+          isSupabaseReady: () => true,
+        );
+
         final pdfPath = await _createTempPdfPath();
         final summary = await AiSummaryService.summarizePdf(
           filePath: pdfPath,
+          documentId: 'doc-retry-401',
           client: mockClient,
           apiClient: apiClient,
+          pdfStorage: pdfStorage,
         );
 
         expect(summary, 'Retried multipart summary');

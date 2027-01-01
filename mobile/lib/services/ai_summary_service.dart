@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import '../core/constants/api_constants.dart';
 import '../models/study_note.dart';
 import 'authenticated_api_client.dart';
+import 'document_storage_service.dart';
+import 'pdf_storage_service.dart';
 
 class StudyCompanionResponseData {
   final String documentName;
@@ -27,25 +29,26 @@ class AiSummaryService {
   static Future<dynamic> _postPdf({
     required String path,
     required String filePath,
+    String? documentId,
+    String? storagePath,
     Map<String, String> fields = const {},
     http.Client? client,
     AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
-    final api = apiClient ?? AuthenticatedApiClient.instance;
     final uri = Uri.parse('${ApiConstants.baseUrl}$path');
 
     try {
-      final response = await api.sendMultipart(
-        () async {
-          final request = http.MultipartRequest('POST', uri);
-          request.fields.addAll(fields);
-          request.files.add(
-            await http.MultipartFile.fromPath('file', filePath),
-          );
-          return request;
-        },
+      final response = await DocumentStorageService.sendPdfAiRequest(
+        uri: uri,
+        filePath: filePath,
+        documentId: documentId,
+        storagePath: storagePath,
+        fields: fields,
         timeout: const Duration(minutes: 3),
         client: client,
+        apiClient: apiClient,
+        pdfStorage: pdfStorage,
       );
 
       final responseData =
@@ -71,14 +74,20 @@ class AiSummaryService {
 
   static Future<String> summarizePdf({
     required String filePath,
+    String? documentId,
+    String? storagePath,
     http.Client? client,
     AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final responseData = await _postPdf(
       path: '/summarize-pdf',
       filePath: filePath,
+      documentId: documentId,
+      storagePath: storagePath,
       client: client,
       apiClient: apiClient,
+      pdfStorage: pdfStorage,
     );
     if (responseData is Map && responseData['summary'] is String) {
       return responseData['summary'] as String;
@@ -89,18 +98,19 @@ class AiSummaryService {
   static Future<StudyCompanionResponseData> generateStudyCompanion({
     required String filePath,
     String? documentId,
+    String? storagePath,
     http.Client? client,
     AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final responseData = await _postPdf(
       path: '/study-companion',
       filePath: filePath,
-      fields: {
-        if (documentId != null && documentId.trim().isNotEmpty)
-          'document_id': documentId.trim(),
-      },
+      documentId: documentId,
+      storagePath: storagePath,
       client: client,
       apiClient: apiClient,
+      pdfStorage: pdfStorage,
     );
     if (responseData is! Map || responseData['summary'] is! Map) {
       throw Exception('Invalid Study Companion response from server.');
