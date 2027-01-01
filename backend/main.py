@@ -1,6 +1,7 @@
 
 import asyncio
 import json
+import logging
 import os
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
@@ -11,6 +12,7 @@ from auth import (
     AuthenticatedUser,
     build_cors_kwargs,
     get_current_user,
+    is_development_mode,
     set_current_request_storage_path,
     validate_identifier,
 )
@@ -44,6 +46,24 @@ from storage_service import download_user_pdf
 
 _UPLOAD_CHUNK_BYTES = 1024 * 1024
 MAX_UPLOAD_SIZE_BYTES = int(os.getenv("MAX_UPLOAD_SIZE_MB", "20")) * 1024 * 1024
+_logger = logging.getLogger(__name__)
+
+
+def _unexpected_server_error(error: Exception, context: str) -> HTTPException:
+    """
+    Preserve detailed exception messages only in local development mode.
+    In Preview/Production, mask internal exception details cleanly.
+    """
+    if is_development_mode():
+        return HTTPException(
+            status_code=500,
+            detail=f"An unexpected error occurred: {error}",
+        )
+    _logger.error("Unhandled internal error in %s (%s)", context, type(error).__name__)
+    return HTTPException(
+        status_code=500,
+        detail="An unexpected server error occurred. Please retry shortly.",
+    )
 
 rag_service = RagService()
 
@@ -222,10 +242,7 @@ async def summarize_pdf(
         )
 
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"An unexpected error occurred: {error}"
-        )
+        raise _unexpected_server_error(error, "summarize_pdf")
 
     finally:
         if file is not None:
@@ -324,10 +341,7 @@ async def study_companion(
         )
 
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"An unexpected error occurred: {error}"
-        )
+        raise _unexpected_server_error(error, "study_companion")
 
     finally:
         if file is not None:
@@ -396,10 +410,7 @@ async def chat_pdf(
         )
 
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"An unexpected error occurred: {error}"
-        )
+        raise _unexpected_server_error(error, "chat_pdf")
 
     finally:
         if file is not None:
@@ -499,10 +510,7 @@ async def quiz_pdf(
         )
 
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"An unexpected error occurred: {error}"
-        )
+        raise _unexpected_server_error(error, "quiz_pdf")
 
     finally:
         if file is not None:
@@ -572,10 +580,7 @@ async def flashcards_pdf(
         )
 
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"An unexpected error occurred: {error}"
-        )
+        raise _unexpected_server_error(error, "flashcards_pdf")
 
     finally:
         if file is not None:
@@ -627,10 +632,7 @@ async def rag_index_document(
         raise HTTPException(status_code=502, detail=str(error))
 
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"An unexpected error occurred: {error}",
-        )
+        raise _unexpected_server_error(error, "rag_index_document")
 
     finally:
         if file is not None:
@@ -654,10 +656,7 @@ async def rag_document_status(
         raise HTTPException(status_code=503, detail=str(error))
 
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"An unexpected error occurred: {error}",
-        )
+        raise _unexpected_server_error(error, "rag_document_status")
 
 
 @app.post("/rag/ask", response_model=RagAskResponse)
@@ -704,10 +703,7 @@ async def rag_ask_document(
         raise HTTPException(status_code=502, detail=str(error))
 
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"An unexpected error occurred: {error}",
-        )
+        raise _unexpected_server_error(error, "rag_ask_document")
 
 
 @app.delete("/rag/documents/{document_id}", response_model=RagDeleteResponse)
@@ -731,7 +727,4 @@ async def rag_delete_document(
         raise HTTPException(status_code=503, detail=str(error))
 
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"An unexpected error occurred: {error}",
-        )
+        raise _unexpected_server_error(error, "rag_delete_document")
