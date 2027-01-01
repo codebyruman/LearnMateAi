@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/constants/api_constants.dart';
 import '../models/quiz_question.dart';
+import 'authenticated_api_client.dart';
 
 typedef QuizGenerationResult = ({
   List<QuizQuestion> questions,
@@ -24,12 +22,16 @@ class AiQuizService {
     String? documentId,
     int numQuestions = 5,
     String difficulty = 'medium',
+    http.Client? client,
+    AuthenticatedApiClient? apiClient,
   }) async {
     final result = await generateQuizWithMeta(
       filePath: filePath,
       documentId: documentId,
       numQuestions: numQuestions,
       difficulty: difficulty,
+      client: client,
+      apiClient: apiClient,
     );
     return result.questions;
   }
@@ -39,6 +41,8 @@ class AiQuizService {
     String? documentId,
     int numQuestions = 5,
     String difficulty = 'medium',
+    http.Client? client,
+    AuthenticatedApiClient? apiClient,
   }) async {
     if (numQuestions < minQuestions || numQuestions > maxQuestions) {
       throw Exception(
@@ -46,37 +50,29 @@ class AiQuizService {
       );
     }
 
+    final api = apiClient ?? AuthenticatedApiClient.instance;
     final uri = Uri.parse('${ApiConstants.baseUrl}/quiz-pdf');
-    final request = http.MultipartRequest('POST', uri);
-
-    if (kDebugMode) {
-      request.headers['X-User-Id'] = 'local_default';
-    }
-    request.fields['num_questions'] = numQuestions.toString();
-    request.fields['difficulty'] = difficulty;
-    if (documentId != null && documentId.trim().isNotEmpty) {
-      request.fields['document_id'] = documentId.trim();
-    }
-
-    request.files.add(
-      await http.MultipartFile.fromPath('file', filePath),
-    );
 
     try {
-      final streamedResponse = await request.send().timeout(
-        const Duration(minutes: 4),
+      final response = await api.sendMultipart(
+        () async {
+          final request = http.MultipartRequest('POST', uri);
+          request.fields['num_questions'] = numQuestions.toString();
+          request.fields['difficulty'] = difficulty;
+          if (documentId != null && documentId.trim().isNotEmpty) {
+            request.fields['document_id'] = documentId.trim();
+          }
+          request.files.add(
+            await http.MultipartFile.fromPath('file', filePath),
+          );
+          return request;
+        },
+        timeout: const Duration(minutes: 4),
+        client: client,
       );
 
-      final response = await http.Response.fromStream(streamedResponse);
-
-      dynamic responseData;
-      if (response.body.isNotEmpty) {
-        try {
-          responseData = jsonDecode(response.body);
-        } on FormatException {
-          responseData = null;
-        }
-      }
+      final responseData =
+          AuthenticatedApiClient.decodeJsonSafely(response.body);
 
       if (response.statusCode == 200 &&
           responseData is Map &&
@@ -109,22 +105,17 @@ class AiQuizService {
         );
       }
 
-      final errorMessage = responseData is Map
-          ? responseData['detail']?.toString()
-          : null;
-
       throw Exception(
-        errorMessage ??
-            'Unable to generate quiz (HTTP ${response.statusCode}).',
+        AuthenticatedApiClient.extractErrorMessage(
+          response,
+          fallback: 'Unable to generate quiz',
+          decodedBody: responseData,
+        ),
       );
     } on TimeoutException {
       throw Exception(
         'Request timed out while generating quiz. Please try again.',
       );
-    } on SocketException catch (error) {
-      throw ApiConstants.connectionException(error);
-    } on http.ClientException catch (error) {
-      throw ApiConstants.connectionException(error);
     }
   }
 }

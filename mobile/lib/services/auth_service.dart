@@ -403,6 +403,45 @@ class AuthService {
     return session.accessToken;
   }
 
+  /// Forces a token refresh after an upstream HTTP 401 response.
+  /// Clears session cleanly to [AuthGateStatus.unauthenticated] if refresh fails.
+  Future<String?> refreshAccessToken() async {
+    final initState = _readInitState();
+    if (!initState.isReady) return null;
+
+    try {
+      final refreshed = await _gateway.refreshSession();
+      if (refreshed == null ||
+          refreshed.accessToken.trim().isEmpty ||
+          refreshed.isExpired) {
+        await markSessionExpired();
+        return null;
+      }
+      _emit(
+        AuthSnapshot(
+          status: AuthGateStatus.authenticated,
+          session: refreshed,
+        ),
+      );
+      return refreshed.accessToken;
+    } catch (_) {
+      await markSessionExpired();
+      return null;
+    }
+  }
+
+  /// Transitions cleanly out of an invalid/expired authenticated state.
+  Future<void> markSessionExpired() async {
+    if (!_readInitState().isReady) return;
+    await _safeLocalClearSignOut();
+    _emit(
+      const AuthSnapshot(
+        status: AuthGateStatus.unauthenticated,
+        errorMessage: 'Your session has expired. Please sign in again.',
+      ),
+    );
+  }
+
   Future<AuthSessionInfo> signInWithEmailPassword({
     required String email,
     required String password,

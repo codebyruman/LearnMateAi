@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/constants/api_constants.dart';
 import '../models/flashcard.dart';
+import 'authenticated_api_client.dart';
 
 typedef FlashcardGenerationResult = ({
   List<Flashcard> flashcards,
@@ -23,11 +21,15 @@ class AiFlashcardsService {
     required String documentId,
     required String filePath,
     int count = 10,
+    http.Client? client,
+    AuthenticatedApiClient? apiClient,
   }) async {
     final result = await generateFlashcardsWithMeta(
       documentId: documentId,
       filePath: filePath,
       count: count,
+      client: client,
+      apiClient: apiClient,
     );
     return result.flashcards;
   }
@@ -36,6 +38,8 @@ class AiFlashcardsService {
     required String documentId,
     required String filePath,
     int count = 10,
+    http.Client? client,
+    AuthenticatedApiClient? apiClient,
   }) async {
     if (count < minCards || count > maxCards) {
       throw Exception(
@@ -43,35 +47,28 @@ class AiFlashcardsService {
       );
     }
 
+    final api = apiClient ?? AuthenticatedApiClient.instance;
     final uri = Uri.parse('${ApiConstants.baseUrl}/flashcards-pdf');
-    final request = http.MultipartRequest('POST', uri);
-
-    if (kDebugMode) {
-      request.headers['X-User-Id'] = 'local_default';
-    }
-    request.fields['count'] = count.toString();
-    if (documentId.trim().isNotEmpty) {
-      request.fields['document_id'] = documentId.trim();
-    }
-    request.files.add(
-      await http.MultipartFile.fromPath('file', filePath),
-    );
 
     try {
-      final streamedResponse = await request.send().timeout(
-        const Duration(minutes: 4),
+      final response = await api.sendMultipart(
+        () async {
+          final request = http.MultipartRequest('POST', uri);
+          request.fields['count'] = count.toString();
+          if (documentId.trim().isNotEmpty) {
+            request.fields['document_id'] = documentId.trim();
+          }
+          request.files.add(
+            await http.MultipartFile.fromPath('file', filePath),
+          );
+          return request;
+        },
+        timeout: const Duration(minutes: 4),
+        client: client,
       );
 
-      final response = await http.Response.fromStream(streamedResponse);
-
-      dynamic responseData;
-      if (response.body.isNotEmpty) {
-        try {
-          responseData = jsonDecode(response.body);
-        } on FormatException {
-          responseData = null;
-        }
-      }
+      final responseData =
+          AuthenticatedApiClient.decodeJsonSafely(response.body);
 
       if (response.statusCode == 200 &&
           responseData is Map &&
@@ -113,22 +110,17 @@ class AiFlashcardsService {
         );
       }
 
-      final errorMessage = responseData is Map
-          ? responseData['detail']?.toString()
-          : null;
-
       throw Exception(
-        errorMessage ??
-            'Unable to generate flashcards (HTTP ${response.statusCode}).',
+        AuthenticatedApiClient.extractErrorMessage(
+          response,
+          fallback: 'Unable to generate flashcards',
+          decodedBody: responseData,
+        ),
       );
     } on TimeoutException {
       throw Exception(
         'Request timed out while generating flashcards. Please try again.',
       );
-    } on SocketException catch (error) {
-      throw ApiConstants.connectionException(error);
-    } on http.ClientException catch (error) {
-      throw ApiConstants.connectionException(error);
     }
   }
 }
