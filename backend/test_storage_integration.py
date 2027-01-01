@@ -64,6 +64,7 @@ class StorageIntegrationTests(unittest.TestCase):
     def _prod_env(self) -> dict[str, str]:
         return {
             "APP_ENV": "production",
+            "RATE_LIMIT_ENABLED": "false",
             "SUPABASE_URL": _SUPABASE_URL,
             "SUPABASE_ANON_KEY": _ANON_KEY,
         }

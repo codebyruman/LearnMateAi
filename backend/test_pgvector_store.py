@@ -439,6 +439,7 @@ class PgVectorStoreTests(unittest.TestCase):
 
         env = {
             "APP_ENV": "production",
+            "RATE_LIMIT_ENABLED": "false",
             "VECTOR_BACKEND": "pgvector",
             "SUPABASE_URL": _SUPABASE_URL,
             "SUPABASE_ANON_KEY": _ANON_KEY,
@@ -702,6 +703,7 @@ class PgVectorStoreTests(unittest.TestCase):
 
         env = {
             "APP_ENV": "production",
+            "RATE_LIMIT_ENABLED": "false",
             "SUPABASE_URL": _SUPABASE_URL,
             "SUPABASE_ANON_KEY": _ANON_KEY,
             "GEMINI_API_KEY": "",

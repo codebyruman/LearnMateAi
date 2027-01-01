@@ -39,6 +39,7 @@ from rag.retrieval_service import (
     RagService,
 )
 from rag.vector_store import VectorStoreError
+from rate_limit import require_rate_limit
 from storage_service import download_user_pdf
 
 _UPLOAD_CHUNK_BYTES = 1024 * 1024
@@ -181,7 +182,7 @@ async def _prepare_generation_context(
 async def summarize_pdf(
     file: UploadFile | None = File(default=None),
     storage_path: str | None = Form(default=None),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(require_rate_limit("ai_chat")),
 ):
 
     try:
@@ -254,7 +255,7 @@ async def study_companion(
     file: UploadFile | None = File(default=None),
     storage_path: str | None = Form(default=None),
     document_id: str | None = Form(default=None),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(require_rate_limit("ai_heavy")),
 ):
     try:
         clean_doc_id = _optional_clean_doc_id(document_id)
@@ -339,7 +340,7 @@ async def chat_pdf(
     storage_path: str | None = Form(default=None),
     question: str = Form(...),
     history: str = Form("[]"),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(require_rate_limit("ai_chat")),
 ):
     try:
         if not question.strip():
@@ -439,7 +440,7 @@ async def quiz_pdf(
     num_questions: str | None = Form("5"),
     difficulty: str = Form("medium"),
     document_id: str | None = Form(default=None),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(require_rate_limit("ai_heavy")),
 ):
     try:
         parsed_count = _parse_requested_count(num_questions, "num_questions")
@@ -514,7 +515,7 @@ async def flashcards_pdf(
     storage_path: str | None = Form(default=None),
     count: str | None = Form("10"),
     document_id: str | None = Form(default=None),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(require_rate_limit("ai_heavy")),
 ):
     try:
         parsed_count = _parse_requested_count(count, "count")
@@ -587,7 +588,7 @@ async def rag_index_document(
     storage_path: str | None = Form(default=None),
     document_id: str = Form(...),
     force_reindex: bool = Form(False),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(require_rate_limit("rag_index")),
 ):
     try:
         clean_doc_id = validate_identifier(document_id, "document_id")
@@ -662,7 +663,7 @@ async def rag_document_status(
 @app.post("/rag/ask", response_model=RagAskResponse)
 async def rag_ask_document(
     payload: RagAskRequest,
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(require_rate_limit("ai_chat")),
 ):
     try:
         clean_doc_id = validate_identifier(payload.document_id, "document_id")
