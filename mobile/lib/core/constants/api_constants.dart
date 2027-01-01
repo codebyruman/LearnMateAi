@@ -1,14 +1,33 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+
+import '../config/app_config.dart';
 
 /// Backend API configuration constants for mobile clients.
 class ApiConstants {
   // Android emulator connects to the host machine via 10.0.2.2.
-  static const String defaultBaseUrl = 'http://10.0.2.2:8000';
+  static const String defaultBaseUrl = AppConfig.localDevelopmentBackendUrl;
 
-  /// Active backend base URL (configurable in Profile for physical LAN devices).
+  /// Production/Preview Vercel FastAPI backend URL.
+  static const String cloudBaseUrl = AppConfig.cloudBackendUrl;
+
+  /// Active backend base URL (initialized from BACKEND_BASE_URL or local profile).
   static String baseUrl = defaultBaseUrl;
+
+  /// Applies `--dart-define=BACKEND_BASE_URL=...` if valid, otherwise keeps local default.
+  static String configureFromAppConfig([AppConfig? config]) {
+    final resolvedConfig = config ?? AppConfig.fromEnvironment();
+    final err = resolvedConfig.backendUrlValidationError;
+    if (err != null) {
+      debugPrint('[CONFIG] Invalid BACKEND_BASE_URL ignored: $err');
+      baseUrl = defaultBaseUrl;
+      return baseUrl;
+    }
+    baseUrl = resolvedConfig.resolvedBackendBaseUrl;
+    return baseUrl;
+  }
 
   /// Converts low-level SocketException / ClientException failures into a clear student message.
   static Exception connectionException(Object error) {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/config/app_config.dart';
 import '../core/constants/api_constants.dart';
 
 class UserProfile {
@@ -62,26 +63,31 @@ class ProfileStorageService {
   static final ValueNotifier<int> changeVersion = ValueNotifier<int>(0);
 
   static Future<UserProfile> getProfile() async {
+    final appConfig = AppConfig.fromEnvironment();
+    final hasValidOverride = appConfig.hasValidBackendOverride;
+    final fallbackUrl = appConfig.resolvedBackendBaseUrl;
+
     final preferences = await SharedPreferences.getInstance();
     final raw = preferences.getString(_profileKey);
     if (raw == null || raw.isEmpty) {
-      ApiConstants.baseUrl = ApiConstants.defaultBaseUrl;
-      return const UserProfile();
+      ApiConstants.baseUrl = fallbackUrl;
+      return UserProfile(backendUrl: fallbackUrl);
     }
 
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
         final profile = UserProfile.fromJson(decoded);
-        ApiConstants.baseUrl = profile.backendUrl;
+        ApiConstants.baseUrl =
+            hasValidOverride ? fallbackUrl : profile.backendUrl;
         return profile;
       }
     } catch (_) {
       // Fall back to default profile if stored JSON is invalid.
     }
 
-    ApiConstants.baseUrl = ApiConstants.defaultBaseUrl;
-    return const UserProfile();
+    ApiConstants.baseUrl = fallbackUrl;
+    return UserProfile(backendUrl: fallbackUrl);
   }
 
   static Future<void> saveProfile(UserProfile profile) async {
