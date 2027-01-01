@@ -21,6 +21,7 @@ _JWKS_TIMEOUT_SECONDS = 5.0
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 _request_user_jwt: ContextVar[str | None] = ContextVar("learnmate_request_user_jwt", default=None)
+_request_storage_path: ContextVar[str | None] = ContextVar("learnmate_request_storage_path", default=None)
 _jwks_lock = threading.Lock()
 _jwks_clients: dict[str, jwt.PyJWKClient] = {}
 
@@ -38,6 +39,16 @@ class AuthenticatedUser:
 def get_current_request_jwt() -> str | None:
     """Return the caller's verified raw Bearer JWT for the active request context."""
     return _request_user_jwt.get()
+
+
+def get_current_request_storage_path() -> str | None:
+    """Return the validated cloud storage_path bound to the active request context."""
+    return _request_storage_path.get()
+
+
+def set_current_request_storage_path(storage_path: str | None) -> None:
+    """Bind a validated Storage object path to the active request context."""
+    _request_storage_path.set(storage_path)
 
 
 def is_development_mode() -> bool:
@@ -265,9 +276,11 @@ async def get_current_user(
             )
         user = verify_supabase_jwt(credentials.credentials)
         reset_token = _request_user_jwt.set(credentials.credentials.strip())
+        reset_storage = _request_storage_path.set(None)
         try:
             yield user
         finally:
+            _request_storage_path.reset(reset_storage)
             _request_user_jwt.reset(reset_token)
         return
 
@@ -284,6 +297,7 @@ async def get_current_user(
         else "local_default"
     )
     reset_token = _request_user_jwt.set(None)
+    reset_storage = _request_storage_path.set(None)
     try:
         yield AuthenticatedUser(
             user_id=dev_user_id,
@@ -291,4 +305,5 @@ async def get_current_user(
             auth_mode="development",
         )
     finally:
+        _request_storage_path.reset(reset_storage)
         _request_user_jwt.reset(reset_token)

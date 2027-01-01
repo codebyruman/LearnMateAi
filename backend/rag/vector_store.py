@@ -5,10 +5,16 @@ import os
 import re
 import threading
 
-import chromadb
+try:
+    import chromadb
+except ImportError:  # pragma: no cover - optional when VECTOR_BACKEND=pgvector
+    chromadb = None
 
 from rag.embedding_service import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL_NAME
 from rag.ingestion_service import TextChunk
+
+_DEV_APP_ENVS = frozenset({"development", "dev", "local", "test"})
+_VALID_VECTOR_BACKENDS = frozenset({"chroma", "pgvector"})
 
 
 def _default_chroma_dir() -> str:
@@ -78,6 +84,10 @@ class ChromaVectorStore(VectorStore):
         self.collection_name = f"learnmate_chunks_{model_slug}_{embedding_dimensions}"
 
         try:
+            if chromadb is None:
+                raise VectorStoreError(
+                    "chromadb is not installed. Install chromadb or set VECTOR_BACKEND=pgvector."
+                )
             os.makedirs(self.persist_directory, exist_ok=True)
             self._client = chromadb.PersistentClient(path=self.persist_directory)
             self._collection = self._client.get_or_create_collection(
@@ -318,7 +328,70 @@ class ChromaVectorStore(VectorStore):
             self._client = None
             self._doc_locks.clear()
         gc.collect()
-        try:
-            chromadb.api.shared_system_client.SharedSystemClient.clear_system_cache()
-        except Exception:
-            pass
+        if chromadb is not None:
+            try:
+                chromadb.api.shared_system_client.SharedSystemClient.clear_system_cache()
+            except Exception:
+                pass
+
+
+def _is_production_runtime() -> bool:
+    vercel_env = os.getenv("VERCEL_ENV", "").strip().lower()
+    if vercel_env in {"production", "preview"}:
+        return True
+    if os.getenv("VERCEL", "").strip() and vercel_env != "development":
+        return True
+    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    return app_env not in _DEV_APP_ENVS
+
+
+def resolve_vector_backend(explicit_backend: str | None = None) -> str:
+    """
+    Resolve active vector backend (`chroma` for local dev, `pgvector` for production).
+    Prohibits ChromaDB in Vercel/production runtimes and rejects unknown backends.
+    """
+    raw = (
+        explicit_backend
+        if explicit_backend is not None
+        else os.getenv("VECTOR_BACKEND", "")
+    ).strip().lower()
+
+    if raw and raw not in _VALID_VECTOR_BACKENDS:
+        raise VectorStoreError(
+            f"Unsupported VECTOR_BACKEND '{raw}'. Expected 'chroma' or 'pgvector'."
+        )
+
+    is_prod = _is_production_runtime()
+    if is_prod:
+        if raw == "chroma":
+            raise VectorStoreError(
+                "ChromaDB vector backend is disabled in production/Vercel runtimes. "
+                "Use VECTOR_BACKEND=pgvector with Supabase configuration."
+            )
+        return "pgvector"
+
+    return raw or "chroma"
+
+
+def create_vector_store(
+    *,
+    vector_backend: str | None = None,
+    persist_directory: str | None = None,
+    embedding_model: str = EMBEDDING_MODEL_NAME,
+    embedding_dimensions: int = EMBEDDING_DIMENSIONS,
+) -> VectorStore:
+    """Instantiate the configured persistent VectorStore implementation."""
+    backend = resolve_vector_backend(vector_backend)
+    if backend == "pgvector":
+        from rag.pgvector_store import PgVectorStore
+
+        return PgVectorStore(
+            embedding_model=embedding_model,
+            embedding_dimensions=embedding_dimensions,
+        )
+
+    return ChromaVectorStore(
+        persist_directory=persist_directory,
+        embedding_model=embedding_model,
+        embedding_dimensions=embedding_dimensions,
+    )

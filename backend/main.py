@@ -11,6 +11,7 @@ from auth import (
     AuthenticatedUser,
     build_cors_kwargs,
     get_current_user,
+    set_current_request_storage_path,
     validate_identifier,
 )
 from pdf_service import extract_pdf_text
@@ -133,6 +134,7 @@ async def _resolve_pdf_input(
             authenticated_user_id=user_id,
             expected_document_id=expected_document_id,
         )
+        set_current_request_storage_path(downloaded.storage_path)
         return downloaded.pdf_bytes, downloaded.filename
 
     if not has_file:
@@ -142,6 +144,7 @@ async def _resolve_pdf_input(
         )
 
     assert file is not None
+    set_current_request_storage_path(None)
     pdf_bytes = await _read_uploaded_pdf_bytes(file)
     return pdf_bytes, file.filename or "Document.pdf"
 

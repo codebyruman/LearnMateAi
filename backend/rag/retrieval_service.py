@@ -18,7 +18,7 @@ from models.rag_models import (
 )
 from rag.embedding_service import GeminiEmbeddingService
 from rag.ingestion_service import ingest_pdf_bytes
-from rag.vector_store import ChromaVectorStore, VectorStore
+from rag.vector_store import VectorStore, create_vector_store
 
 # Calibrated against live gemini-embedding-001 (768 dims):
 # - Matched/paraphrased PDF answers scored 0.6140..0.7533
@@ -81,7 +81,7 @@ class RagService:
             with self._init_lock:
                 if self._vector_store is None:
                     persist_dir = os.getenv("CHROMA_PERSIST_DIR") or None
-                    self._vector_store = ChromaVectorStore(
+                    self._vector_store = create_vector_store(
                         persist_directory=persist_dir,
                         embedding_model=embed_svc.model_name,
                         embedding_dimensions=embed_svc.dimensions,
