@@ -2,12 +2,17 @@
 import asyncio
 import json
 import os
-import re
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from auth import (
+    AuthenticatedUser,
+    build_cors_kwargs,
+    get_current_user,
+    validate_identifier,
+)
 from pdf_service import extract_pdf_text
 from ai_service import (
     GeminiRateLimitError,
@@ -34,8 +39,6 @@ from rag.retrieval_service import (
 )
 from rag.vector_store import VectorStoreError
 
-_SAFE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
-_DEV_APP_ENVS = {"development", "dev", "local", "test"}
 _UPLOAD_CHUNK_BYTES = 1024 * 1024
 MAX_UPLOAD_SIZE_BYTES = int(os.getenv("MAX_UPLOAD_SIZE_MB", "20")) * 1024 * 1024
 
@@ -51,10 +54,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    **build_cors_kwargs(),
 )
 
 
@@ -114,7 +114,7 @@ async def _read_uploaded_pdf_text(file: UploadFile) -> str:
 def _optional_clean_doc_id(document_id: str | None) -> str | None:
     if document_id is None or not document_id.strip():
         return None
-    return _validate_identifier(document_id, "document_id")
+    return validate_identifier(document_id, "document_id")
 
 
 async def _prepare_generation_context(
@@ -139,42 +139,11 @@ async def _prepare_generation_context(
     )
 
 
-def _validate_identifier(value: str, field_name: str) -> str:
-    cleaned = value.strip()
-    if not _SAFE_ID_PATTERN.match(cleaned):
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"{field_name} must be 1-128 characters using letters, numbers, "
-                "underscores, or hyphens."
-            ),
-        )
-    return cleaned
-
-
-def _resolve_user_id(x_user_id: str | None) -> str:
-    """
-    Resolve caller identity for vector isolation.
-    NOTE: Client-supplied X-User-Id is strictly restricted to development/test modes;
-    production deployments MUST replace this with verified JWT / Firebase Auth claims.
-    """
-    if not x_user_id or not x_user_id.strip():
-        return "local_default"
-
-    app_env = os.getenv("APP_ENV", "development").strip().lower()
-    if app_env not in _DEV_APP_ENVS:
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "Client-supplied X-User-Id header is disabled outside development mode. "
-                "Production deployments must verify user identity via Firebase Auth or JWT."
-            ),
-        )
-    return _validate_identifier(x_user_id, "X-User-Id")
-
-
 @app.post("/summarize-pdf")
-async def summarize_pdf(file: UploadFile = File(...)):
+async def summarize_pdf(
+    file: UploadFile = File(...),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
 
     try:
         extracted_text = await _read_uploaded_pdf_text(file)
@@ -239,11 +208,11 @@ class StudyCompanionResponse(BaseModel):
 async def study_companion(
     file: UploadFile = File(...),
     document_id: str | None = Form(default=None),
-    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
         clean_doc_id = _optional_clean_doc_id(document_id)
-        user_id = _resolve_user_id(x_user_id)
+        user_id = current_user.user_id
         pdf_bytes = await _read_uploaded_pdf_bytes(file)
         extracted_text = await asyncio.to_thread(extract_pdf_text, pdf_bytes)
         companion = await asyncio.to_thread(
@@ -317,6 +286,7 @@ async def chat_pdf(
     file: UploadFile = File(...),
     question: str = Form(...),
     history: str = Form("[]"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
         if not question.strip():
@@ -409,12 +379,12 @@ async def quiz_pdf(
     num_questions: str | None = Form("5"),
     difficulty: str = Form("medium"),
     document_id: str | None = Form(default=None),
-    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
         parsed_count = _parse_requested_count(num_questions, "num_questions")
         clean_doc_id = _optional_clean_doc_id(document_id)
-        user_id = _resolve_user_id(x_user_id)
+        user_id = current_user.user_id
 
         context_text, coverage_mode = await _prepare_generation_context(
             file,
@@ -475,12 +445,12 @@ async def flashcards_pdf(
     file: UploadFile = File(...),
     count: str | None = Form("10"),
     document_id: str | None = Form(default=None),
-    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
         parsed_count = _parse_requested_count(count, "count")
         clean_doc_id = _optional_clean_doc_id(document_id)
-        user_id = _resolve_user_id(x_user_id)
+        user_id = current_user.user_id
 
         context_text, coverage_mode = await _prepare_generation_context(
             file,
@@ -539,11 +509,11 @@ async def rag_index_document(
     file: UploadFile = File(...),
     document_id: str = Form(...),
     force_reindex: bool = Form(False),
-    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
-        clean_doc_id = _validate_identifier(document_id, "document_id")
-        user_id = _resolve_user_id(x_user_id)
+        clean_doc_id = validate_identifier(document_id, "document_id")
+        user_id = current_user.user_id
         pdf_bytes = await _read_uploaded_pdf_bytes(file)
 
         safe_filename = os.path.basename(file.filename or "Document.pdf") or "Document.pdf"
@@ -585,11 +555,11 @@ async def rag_index_document(
 @app.get("/rag/documents/{document_id}/status", response_model=RagDocumentStatusResponse)
 async def rag_document_status(
     document_id: str,
-    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
-        clean_doc_id = _validate_identifier(document_id, "document_id")
-        user_id = _resolve_user_id(x_user_id)
+        clean_doc_id = validate_identifier(document_id, "document_id")
+        user_id = current_user.user_id
         return await asyncio.to_thread(rag_service.get_status, clean_doc_id, user_id)
 
     except HTTPException:
@@ -608,11 +578,11 @@ async def rag_document_status(
 @app.post("/rag/ask", response_model=RagAskResponse)
 async def rag_ask_document(
     payload: RagAskRequest,
-    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
-        clean_doc_id = _validate_identifier(payload.document_id, "document_id")
-        user_id = _resolve_user_id(x_user_id)
+        clean_doc_id = validate_identifier(payload.document_id, "document_id")
+        user_id = current_user.user_id
         cleaned_question = payload.question.strip()
         if not cleaned_question:
             raise HTTPException(status_code=400, detail="Please enter a question.")
@@ -658,11 +628,11 @@ async def rag_ask_document(
 @app.delete("/rag/documents/{document_id}", response_model=RagDeleteResponse)
 async def rag_delete_document(
     document_id: str,
-    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
-        clean_doc_id = _validate_identifier(document_id, "document_id")
-        user_id = _resolve_user_id(x_user_id)
+        clean_doc_id = validate_identifier(document_id, "document_id")
+        user_id = current_user.user_id
         return await asyncio.to_thread(
             rag_service.delete_document,
             clean_doc_id,

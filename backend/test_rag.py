@@ -415,9 +415,8 @@ class RagApiEndpointTests(unittest.TestCase):
                 headers={"X-User-Id": "student_alpha"},
             )
             prod_default_res = self.client.get("/rag/documents/doc_dev_user/status")
-        self.assertEqual(prod_header_res.status_code, 403)
-        self.assertEqual(prod_default_res.status_code, 200)
-        self.assertFalse(prod_default_res.json()["indexed"])
+        self.assertEqual(prod_header_res.status_code, 401)
+        self.assertEqual(prod_default_res.status_code, 401)
 
     def test_empty_and_whitespace_questions_both_return_400_and_history_bounded(self) -> None:
         empty_res = self.client.post(
