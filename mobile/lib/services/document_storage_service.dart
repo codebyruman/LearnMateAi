@@ -69,10 +69,10 @@ class SavedDocument {
 
   factory SavedDocument.fromJson(Map<String, dynamic> json) {
     return SavedDocument(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      path: json['path'] as String,
-      size: json['size'] as int,
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      path: json['path']?.toString() ?? '',
+      size: (json['size'] as num?)?.toInt() ?? 0,
       storagePath: json['storagePath'] as String?,
     );
   }
@@ -83,6 +83,84 @@ class DocumentStorageService {
       LocalStorageScope.scopedKey('saved_documents');
   static String _bookmarksKey(String documentId) =>
       LocalStorageScope.scopedKey('bookmarks_$documentId');
+  /// Returns `true` when [candidate] is blank, a generic placeholder, or the
+  /// synthetic storage object filename (`<documentId>.pdf`).
+  static bool isSyntheticDocumentFilename(
+    String? candidate, {
+    required String documentId,
+  }) {
+    final trimmed = candidate?.trim() ?? '';
+    if (trimmed.isEmpty) return true;
+    final lower = trimmed.toLowerCase();
+    if (lower == 'document.pdf' ||
+        lower == 'untitled.pdf' ||
+        lower == 'untitled pdf') {
+      return true;
+    }
+    final cleanDocId = documentId.trim().toLowerCase();
+    if (cleanDocId.isNotEmpty &&
+        (lower == cleanDocId || lower == '$cleanDocId.pdf')) {
+      return true;
+    }
+    return false;
+  }
+
+  static final RegExp _numericPdfPattern = RegExp(r'^\d{6,}\.pdf$');
+
+  /// Picks the best display filename from [candidates] without inventing one.
+  /// Prefers real user-supplied names over synthetic `<documentId>.pdf` /
+  /// timestamp-only filenames, falling back to `<documentId>.pdf` only when
+  /// no non-synthetic name exists anywhere.
+  static String resolveBestDocumentFilename({
+    required String documentId,
+    required Iterable<String?> candidates,
+  }) {
+    String? fallbackCandidate;
+    for (final raw in candidates) {
+      final cleaned = raw?.trim() ?? '';
+      if (cleaned.isEmpty) continue;
+      if (isSyntheticDocumentFilename(cleaned, documentId: documentId)) {
+        fallbackCandidate ??=
+            cleaned.toLowerCase() == '$documentId.pdf'.toLowerCase()
+                ? '$documentId.pdf'
+                : null;
+        continue;
+      }
+      if (!_numericPdfPattern.hasMatch(cleaned.toLowerCase())) {
+        return cleaned;
+      }
+      fallbackCandidate ??= cleaned;
+    }
+    return fallbackCandidate ?? '$documentId.pdf';
+  }
+
+  static Future<void> upsertLocalDocument(SavedDocument doc) async {
+    final preferences = await SharedPreferences.getInstance();
+    final rawList = preferences.getStringList(_documentsKey) ?? [];
+    final updated = <String>[];
+    var replaced = false;
+    for (final item in rawList) {
+      try {
+        final decoded = SavedDocument.fromJson(
+          jsonDecode(item) as Map<String, dynamic>,
+        );
+        if (decoded.id == doc.id) {
+          updated.add(jsonEncode(doc.toJson()));
+          replaced = true;
+        } else {
+          updated.add(item);
+        }
+      } catch (_) {
+        updated.add(item);
+      }
+    }
+    if (!replaced) {
+      updated.add(jsonEncode(doc.toJson()));
+    }
+    await preferences.setStringList(_documentsKey, updated);
+    documentsVersion.value++;
+  }
+
   static final ValueNotifier<int> documentsVersion = ValueNotifier<int>(0);
   static final bool _scopeRegistered = _registerScopeListener();
 
@@ -204,12 +282,17 @@ class DocumentStorageService {
             ? trimmedDocId
             : _deterministicDocIdForPath(filePath));
 
-    final rawName = matched?.name ??
-        originalName ??
+    final rawName = resolveBestDocumentFilename(
+      documentId: effectiveDocId,
+      candidates: [
+        matched?.name,
+        originalName,
         File(filePath).uri.pathSegments.lastWhere(
           (s) => s.trim().isNotEmpty,
           orElse: () => 'Document.pdf',
-        );
+        ),
+      ],
+    );
     final safeName = rawName.toLowerCase().endsWith('.pdf')
         ? PdfStorageService.sanitizeFilename(rawName)
         : '$effectiveDocId.pdf';

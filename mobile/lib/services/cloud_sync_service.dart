@@ -125,6 +125,8 @@ abstract class CloudSyncGateway {
   Future<void> deleteRowsMatch(String table, Map<String, Object> filters);
 
   Future<Uint8List> downloadStoragePdf(String storagePath);
+
+  Future<String?> fetchStorageOriginalFilename(String storagePath);
 }
 
 class SupabaseCloudSyncGateway implements CloudSyncGateway {
@@ -183,6 +185,20 @@ class SupabaseCloudSyncGateway implements CloudSyncGateway {
   @override
   Future<Uint8List> downloadStoragePdf(String storagePath) {
     return _client.storage.from(PdfStorageService.bucketName).download(storagePath);
+  }
+
+  @override
+  Future<String?> fetchStorageOriginalFilename(String storagePath) async {
+    try {
+      final info = await _client.storage
+          .from(PdfStorageService.bucketName)
+          .info(storagePath);
+      final raw = info.metadata?['original_filename']?.toString().trim() ?? '';
+      if (raw.isEmpty) return null;
+      return PdfStorageService.sanitizeFilename(raw);
+    } catch (_) {
+      return null;
+    }
   }
 }
 
@@ -744,8 +760,8 @@ class CloudSyncService {
         originalName: localDoc.name,
         existingStoragePath: localDoc.storagePath,
       );
-      await DocumentStorageService.applySyncedDocuments(
-        [localDoc.copyWith(storagePath: path)],
+      await DocumentStorageService.upsertLocalDocument(
+        localDoc.copyWith(storagePath: path),
       );
       syncedDocIds.add(docId);
       return true;
@@ -1106,6 +1122,53 @@ class CloudSyncService {
     final localById = {for (final d in localDocs) d.id: d};
     final merged = <SavedDocument>[];
     final syncedDocIds = <String>{};
+    Map<String, String>? secondaryTitlesByDoc;
+
+    Future<String?> findSecondaryDocTitle(String docId) async {
+      if (secondaryTitlesByDoc == null) {
+        final map = <String, String>{};
+        try {
+          final activities = await _gateway.fetchTableRows(
+            'study_activities',
+            orderBy: 'created_at',
+            ascending: false,
+          );
+          for (final a in activities) {
+            final aDocId = a['document_id']?.toString() ?? '';
+            final title = (a['document_title']?.toString() ?? '').trim();
+            if (aDocId.isNotEmpty &&
+                title.toLowerCase().endsWith('.pdf') &&
+                !DocumentStorageService.isSyntheticDocumentFilename(
+                  title,
+                  documentId: aDocId,
+                )) {
+              map.putIfAbsent(aDocId, () => title);
+            }
+          }
+        } catch (_) {}
+        try {
+          final tasks = await _gateway.fetchTableRows(
+            'study_tasks',
+            orderBy: 'created_at',
+            ascending: false,
+          );
+          for (final t in tasks) {
+            final tDocId = t['document_id']?.toString() ?? '';
+            final title = (t['document_title']?.toString() ?? '').trim();
+            if (tDocId.isNotEmpty &&
+                title.toLowerCase().endsWith('.pdf') &&
+                !DocumentStorageService.isSyntheticDocumentFilename(
+                  title,
+                  documentId: tDocId,
+                )) {
+              map.putIfAbsent(tDocId, () => title);
+            }
+          }
+        } catch (_) {}
+        secondaryTitlesByDoc = map;
+      }
+      return secondaryTitlesByDoc![docId];
+    }
 
     for (final row in cloudRows) {
       final docId = row['id']?.toString() ?? '';
@@ -1125,10 +1188,45 @@ class CloudSyncService {
               ? existingLocal.path
               : '${docsFolder.path}/$docId.pdf';
 
-      final title = (row['title']?.toString() ?? '').trim();
-      final safeTitle = title.isNotEmpty
-          ? title
-          : (existingLocal?.name ?? '$docId.pdf');
+      final cloudTitle = (row['title']?.toString() ?? '').trim();
+      final cloudTitleIsSuspicious =
+          DocumentStorageService.isSyntheticDocumentFilename(
+                cloudTitle,
+                documentId: docId,
+              ) ||
+              RegExp(r'^\d{6,}\.pdf$', caseSensitive: false)
+                  .hasMatch(cloudTitle);
+
+      String? storageOriginalName;
+      String? secondaryTitle;
+      if (cloudTitleIsSuspicious) {
+        final localLooksGood = existingLocal != null &&
+            !DocumentStorageService.isSyntheticDocumentFilename(
+              existingLocal.name,
+              documentId: docId,
+            );
+        if (!localLooksGood) {
+          storageOriginalName =
+              await _gateway.fetchStorageOriginalFilename(storagePath);
+          if (storageOriginalName == null ||
+              DocumentStorageService.isSyntheticDocumentFilename(
+                storageOriginalName,
+                documentId: docId,
+              )) {
+            secondaryTitle = await findSecondaryDocTitle(docId);
+          }
+        }
+      }
+
+      final safeTitle = DocumentStorageService.resolveBestDocumentFilename(
+        documentId: docId,
+        candidates: [
+          cloudTitle,
+          existingLocal?.name,
+          storageOriginalName,
+          secondaryTitle,
+        ],
+      );
       final cloudSize = (row['file_size_bytes'] as num?)?.toInt() ?? 0;
 
       var resolvedSize = cloudSize > 0 ? cloudSize : (existingLocal?.size ?? 0);
@@ -1150,6 +1248,31 @@ class CloudSyncService {
         }
       } else {
         resolvedSize = await localFile.length();
+      }
+
+      // Self-heal polluted `public.documents.title` in cloud when a real
+      // original filename was recovered from local/Storage/activity metadata.
+      if (cloudTitleIsSuspicious &&
+          !DocumentStorageService.isSyntheticDocumentFilename(
+            safeTitle,
+            documentId: docId,
+          ) &&
+          safeTitle != cloudTitle) {
+        try {
+          await _gateway.upsertRow(
+            'documents',
+            {
+              'id': docId,
+              'user_id': userId,
+              'title': safeTitle,
+              'storage_path': storagePath,
+              'file_size_bytes': resolvedSize > 0 ? resolvedSize : cloudSize,
+            },
+            onConflict: 'user_id,id',
+          );
+        } catch (_) {
+          // Best-effort cloud metadata healing; never block local restoration.
+        }
       }
 
       merged.add(

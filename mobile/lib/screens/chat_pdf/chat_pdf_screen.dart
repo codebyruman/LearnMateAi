@@ -219,11 +219,18 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
     required String targetDocId,
     required bool forceReindex,
   }) async {
-    final res = await (widget.indexDocument ?? AiChatService.indexDocument)(
-      documentId: targetDocId,
-      filePath: widget.filePath,
-      forceReindex: forceReindex,
-    );
+    final res = widget.indexDocument != null
+        ? await widget.indexDocument!(
+            documentId: targetDocId,
+            filePath: widget.filePath,
+            forceReindex: forceReindex,
+          )
+        : await AiChatService.indexDocument(
+            documentId: targetDocId,
+            filePath: widget.filePath,
+            filename: widget.fileName,
+            forceReindex: forceReindex,
+          );
     if (!mounted || widget.documentId != targetDocId) return false;
 
     setState(() {

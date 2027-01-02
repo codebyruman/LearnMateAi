@@ -15,6 +15,19 @@ _DEFAULT_PAGE_SIZE = 1000
 _MAX_PAGINATION_PAGES = 25
 
 
+def _is_synthetic_filename(name: str | None, document_id: str) -> bool:
+    cleaned = (name or "").strip()
+    if not cleaned:
+        return True
+    lower = cleaned.lower()
+    if lower in {"document.pdf", "untitled.pdf", "untitled pdf"}:
+        return True
+    clean_doc_id = (document_id or "").strip().lower()
+    if clean_doc_id and lower in {clean_doc_id, f"{clean_doc_id}.pdf"}:
+        return True
+    return False
+
+
 class PgVectorStore(VectorStore):
     """
     Production persistent VectorStore backed by Supabase PostgreSQL + pgvector.
@@ -173,7 +186,9 @@ class PgVectorStore(VectorStore):
 
         chunk_count = int(row.get("chunk_count") or 0)
         content_hash = row.get("content_hash")
+        existing_title = row.get("title")
         if chunk_count <= 0 or not content_hash:
+            unindexed["filename"] = existing_title
             return unindexed
 
         stored_model = row.get("embedding_model")
@@ -186,7 +201,7 @@ class PgVectorStore(VectorStore):
         return {
             "document_id": document_id,
             "indexed": True,
-            "filename": row.get("title"),
+            "filename": existing_title,
             "content_hash": content_hash,
             "total_pages": int(row.get("total_pages") or 0),
             "chunk_count": chunk_count,
@@ -195,6 +210,27 @@ class PgVectorStore(VectorStore):
             "compatible": compatible,
             "indexed_at": row.get("indexed_at"),
         }
+
+    def _lookup_existing_title(self, document_id: str, user_id: str) -> str | None:
+        try:
+            response = self._request(
+                "GET",
+                "documents",
+                params={
+                    "id": f"eq.{document_id}",
+                    "user_id": f"eq.{user_id}",
+                    "select": "title",
+                },
+            )
+            rows = self._parse_json(response, "lookup_existing_title")
+            if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+                title = (rows[0].get("title") or "").strip()
+                if title and not _is_synthetic_filename(title, document_id):
+                    return title
+        except Exception:
+            # Never fail vector writes if an optional title lookup cannot run.
+            return None
+        return None
 
     def replace_document_chunks(
         self,
@@ -211,6 +247,11 @@ class PgVectorStore(VectorStore):
         document_id = first.document_id
         user_id = first.user_id
         storage_path = get_current_request_storage_path() or f"{user_id}/{document_id}.pdf"
+        resolved_filename = first.filename
+        if _is_synthetic_filename(resolved_filename, document_id):
+            existing_title = self._lookup_existing_title(document_id, user_id)
+            if existing_title:
+                resolved_filename = existing_title
 
         serialized_chunks = [
             {
@@ -227,7 +268,7 @@ class PgVectorStore(VectorStore):
 
         payload = {
             "p_document_id": document_id,
-            "p_filename": first.filename,
+            "p_filename": resolved_filename,
             "p_storage_path": storage_path,
             "p_content_hash": first.content_hash,
             "p_total_pages": int(total_pages),

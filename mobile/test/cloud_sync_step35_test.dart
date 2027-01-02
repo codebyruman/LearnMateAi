@@ -113,6 +113,7 @@ class _InMemoryCloudGateway implements CloudSyncGateway, SupabaseStorageGateway 
     'study_tasks': [],
   };
   final Map<String, Uint8List> storageBucket = {};
+  final Map<String, Map<String, dynamic>> storageMetadata = {};
 
   final Set<String> failingTables = {};
   final List<String> downloadCalls = [];
@@ -226,6 +227,12 @@ class _InMemoryCloudGateway implements CloudSyncGateway, SupabaseStorageGateway 
   }
 
   @override
+  Future<String?> fetchStorageOriginalFilename(String storagePath) async {
+    final raw = storageMetadata[storagePath]?['original_filename']?.toString().trim();
+    return (raw != null && raw.isNotEmpty) ? raw : null;
+  }
+
+  @override
   Future<bool> objectExists(String storagePath) async =>
       storageBucket.containsKey(storagePath);
 
@@ -237,6 +244,7 @@ class _InMemoryCloudGateway implements CloudSyncGateway, SupabaseStorageGateway 
     StorageRetryController? retryController,
   }) async {
     storageBucket[storagePath] = await file.readAsBytes();
+    storageMetadata[storagePath] = Map<String, dynamic>.from(metadata);
   }
 
   @override

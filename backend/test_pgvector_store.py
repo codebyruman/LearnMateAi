@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 import httpx
 import jwt
+import pymupdf
 
 import auth
 import main
@@ -809,6 +810,57 @@ class PgVectorStoreTests(unittest.TestCase):
                 self.assertIsInstance(prod_store, PgVectorStore)
         finally:
             temp_dir.cleanup()
+
+    def test_synthetic_storage_filename_preserves_existing_document_title(self) -> None:
+        fake_db = FakeSupabasePostgrest()
+        doc_id = "1254265"
+        storage_path = f"{_USER_A}/{doc_id}.pdf"
+        # Simulate Flutter Step 3.4 pre-upload row in public.documents (chunk_count=0)
+        fake_db.documents[(_USER_A, doc_id)] = {
+            "id": doc_id,
+            "user_id": _USER_A,
+            "title": "ddai_report.pdf",
+            "storage_path": storage_path,
+            "file_size_bytes": 1024,
+            "content_hash": None,
+            "total_pages": 0,
+            "chunk_count": 0,
+            "embedding_model": None,
+            "embedding_dimensions": None,
+            "indexed_at": None,
+        }
+
+        store = PgVectorStore(supabase_url=_SUPABASE_URL, supabase_anon_key=_ANON_KEY)
+        rag = RagService(
+            vector_store=store,
+            embedding_service=FakeEmbeddingService(),
+        )
+        pdf_doc = pymupdf.open()
+        page = pdf_doc.new_page()
+        page.insert_text((72, 72), "Distributed AI lecture notes on model inference.")
+        pdf_bytes = pdf_doc.tobytes()
+
+        token = self._issue_jwt(_USER_A)
+        tok_reset = auth._request_user_jwt.set(token)
+        storage_reset = auth._request_storage_path.set(storage_path)
+        try:
+            with self._patch_httpx(fake_db.handle):
+                status = store.get_document_status(doc_id, _USER_A)
+                self.assertFalse(status["indexed"])
+                self.assertEqual(status["filename"], "ddai_report.pdf")
+
+                # Re-indexing with synthetic storage filename must NOT overwrite title
+                res = rag.index_document(
+                    pdf_bytes=pdf_bytes,
+                    filename=f"{doc_id}.pdf",
+                    document_id=doc_id,
+                    user_id=_USER_A,
+                )
+                self.assertEqual(res.filename, "ddai_report.pdf")
+                self.assertEqual(fake_db.documents[(_USER_A, doc_id)]["title"], "ddai_report.pdf")
+        finally:
+            auth._request_storage_path.reset(storage_reset)
+            auth._request_user_jwt.reset(tok_reset)
 
 
 if __name__ == "__main__":
