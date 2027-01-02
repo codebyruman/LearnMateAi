@@ -6,6 +6,7 @@ import '../screens/history/history_screen.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/library/library_screen.dart';
 import '../screens/profile/profile_screen.dart';
+import '../services/cloud_sync_service.dart';
 import '../services/document_storage_service.dart';
 
 class MainNavigation extends StatefulWidget {
@@ -15,16 +16,55 @@ class MainNavigation extends StatefulWidget {
   State<MainNavigation> createState() => _MainNavigationState();
 }
 
-class _MainNavigationState extends State<MainNavigation> {
+class _MainNavigationState extends State<MainNavigation>
+    with WidgetsBindingObserver {
   int selectedIndex = 0;
 
-  late final List<Widget> screens = [
-    HomeScreen(
-      onNavigateTab: (index) => setState(() => selectedIndex = index),
-    ),
-    const LibraryScreen(),
-    const HistoryScreen(),
-    const ProfileScreen(),
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      CloudSyncService.instance.syncIfStale();
+    }
+  }
+
+  void _selectTab(int index) {
+    if (index < 0 || index >= _tabs.length) return;
+    setState(() {
+      _ensureTabInitialized(index);
+      selectedIndex = index;
+    });
+  }
+
+  void _ensureTabInitialized(int index) {
+    if (_tabs[index] != null) return;
+    _tabs[index] = switch (index) {
+      0 => HomeScreen(onNavigateTab: _selectTab),
+      1 => const LibraryScreen(),
+      2 => const HistoryScreen(),
+      3 => const ProfileScreen(),
+      _ => const SizedBox.shrink(),
+    };
+  }
+
+  // Only Home mounts on frame 1; Library, History, and Profile initialize
+  // lazily on first visit and stay alive once created.
+  late final List<Widget?> _tabs = <Widget?>[
+    HomeScreen(onNavigateTab: _selectTab),
+    null,
+    null,
+    null,
   ];
 
   Future<void> _openQuickAiLauncher() async {
@@ -99,7 +139,7 @@ class _MainNavigationState extends State<MainNavigation> {
     if (!mounted) return;
 
     if (docs.isEmpty) {
-      setState(() => selectedIndex = 1);
+      _selectTab(1);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Upload a PDF in Library first to launch AI tools.'),
@@ -179,11 +219,14 @@ class _MainNavigationState extends State<MainNavigation> {
   @override
   Widget build(BuildContext context) {
     debugPrint('[HOME] MainNavigation built (selectedIndex=$selectedIndex)');
+    _ensureTabInitialized(selectedIndex);
     return Scaffold(
       backgroundColor: AppTheme.background,
       body: IndexedStack(
         index: selectedIndex,
-        children: screens,
+        children: [
+          for (final tab in _tabs) tab ?? const SizedBox.shrink(),
+        ],
       ),
       bottomNavigationBar: SafeArea(
         top: false,
@@ -211,14 +254,14 @@ class _MainNavigationState extends State<MainNavigation> {
                   selectedIcon: Icons.home_rounded,
                   label: 'Home',
                   selected: selectedIndex == 0,
-                  onTap: () => setState(() => selectedIndex = 0),
+                  onTap: () => _selectTab(0),
                 ),
                 _DockTabButton(
                   icon: Icons.menu_book_outlined,
                   selectedIcon: Icons.menu_book_rounded,
                   label: 'Library',
                   selected: selectedIndex == 1,
-                  onTap: () => setState(() => selectedIndex = 1),
+                  onTap: () => _selectTab(1),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -251,14 +294,14 @@ class _MainNavigationState extends State<MainNavigation> {
                   selectedIcon: Icons.history_rounded,
                   label: 'History',
                   selected: selectedIndex == 2,
-                  onTap: () => setState(() => selectedIndex = 2),
+                  onTap: () => _selectTab(2),
                 ),
                 _DockTabButton(
                   icon: Icons.person_outline_rounded,
                   selectedIcon: Icons.person_rounded,
                   label: 'Profile',
                   selected: selectedIndex == 3,
-                  onTap: () => setState(() => selectedIndex = 3),
+                  onTap: () => _selectTab(3),
                 ),
               ],
             ),

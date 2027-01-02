@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_theme.dart';
+import '../../services/cloud_sync_service.dart';
 import '../../services/document_storage_service.dart';
 import '../../services/pdf_service.dart';
 import '../../services/study_history_service.dart';
@@ -108,12 +109,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     int savedCount = 0;
     int failedCount = 0;
+    String? firstFailureMessage;
 
     for (final file in files) {
       try {
         final filePath = file.path;
         if (filePath == null) {
           failedCount++;
+          firstFailureMessage ??= 'Selected file path is unavailable.';
           continue;
         }
 
@@ -123,8 +126,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         );
         savedCount++;
       } catch (error) {
-        debugPrint('PDF SAVE ERROR: $error');
+        debugPrint('PDF SAVE ERROR (${error.runtimeType})');
         failedCount++;
+        firstFailureMessage ??= error.toString();
       }
     }
 
@@ -134,14 +138,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     setState(() => isUploading = false);
 
+    final statusMessage = failedCount == 0
+        ? '$savedCount PDF(s) saved successfully!'
+        : (savedCount == 0 && firstFailureMessage != null
+            ? firstFailureMessage
+            : '$savedCount saved, $failedCount failed.');
+
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          failedCount == 0
-              ? '$savedCount PDF(s) saved successfully!'
-              : '$savedCount saved, $failedCount failed.',
-        ),
-      ),
+      SnackBar(content: Text(statusMessage)),
     );
   }
 
@@ -205,75 +209,120 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
+  Future<void> _openWithLocalCheck(
+    SavedDocument document,
+    void Function(SavedDocument readyDoc) onReady,
+  ) async {
+    if (document.isLocallyCached) {
+      onReady(document);
+      return;
+    }
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(content: Text('Downloading PDF from cloud storage...')),
+      );
+    try {
+      await DocumentStorageService.ensureLocalPdfAvailable(document);
+      if (!mounted) return;
+      onReady(document);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Could not download PDF: $error')),
+        );
+    }
+  }
+
   void openDocument(SavedDocument document) {
-    StudyHistoryService.logActivity(
-      documentId: document.id,
-      documentTitle: document.name,
-      activityType: 'read',
-      detail: 'Opened PDF',
-    );
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => PdfPreviewScreen(
-          filePath: document.path,
-          fileName: document.name,
-          documentId: document.id,
+    _openWithLocalCheck(document, (readyDoc) {
+      StudyHistoryService.logActivity(
+        documentId: readyDoc.id,
+        documentTitle: readyDoc.name,
+        activityType: 'read',
+        detail: 'Opened PDF',
+      );
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => PdfPreviewScreen(
+            filePath: readyDoc.path,
+            fileName: readyDoc.name,
+            documentId: readyDoc.id,
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 
   void openStudyNotes(SavedDocument document) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => AiStudyCompanionScreen(
-          documentId: document.id,
-          filePath: document.path,
-          fileName: document.name,
+    _openWithLocalCheck(document, (readyDoc) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => AiStudyCompanionScreen(
+            documentId: readyDoc.id,
+            filePath: readyDoc.path,
+            fileName: readyDoc.name,
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 
   void openChatPdf(SavedDocument document) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => ChatPdfScreen(
-          documentId: document.id,
-          filePath: document.path,
-          fileName: document.name,
+    _openWithLocalCheck(document, (readyDoc) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => ChatPdfScreen(
+            documentId: readyDoc.id,
+            filePath: readyDoc.path,
+            fileName: readyDoc.name,
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 
   void openQuizPdf(SavedDocument document) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => QuizPdfScreen(
-          documentId: document.id,
-          filePath: document.path,
-          fileName: document.name,
+    _openWithLocalCheck(document, (readyDoc) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => QuizPdfScreen(
+            documentId: readyDoc.id,
+            filePath: readyDoc.path,
+            fileName: readyDoc.name,
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 
   void openFlashcardsPdf(SavedDocument document) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => FlashcardsPdfScreen(
-          documentId: document.id,
-          filePath: document.path,
-          fileName: document.name,
+    _openWithLocalCheck(document, (readyDoc) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => FlashcardsPdfScreen(
+            documentId: readyDoc.id,
+            filePath: readyDoc.path,
+            fileName: readyDoc.name,
+          ),
         ),
-      ),
-    );
+      );
+    });
+  }
+
+  Future<void> _handleManualRefresh() async {
+    if (CloudSyncService.instance.isCloudSyncEnabled) {
+      await CloudSyncService.instance.syncNow(force: true);
+    }
+    await loadDocuments();
   }
 
   Future<void> _openDocumentActions(SavedDocument document) async {
@@ -477,6 +526,75 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                   ],
                 ),
+                ValueListenableBuilder<CloudSyncState>(
+                  valueListenable: CloudSyncService.instance.stateListenable,
+                  builder: (context, syncState, _) {
+                    if (syncState.status == CloudSyncStatus.offline ||
+                        syncState.status == CloudSyncStatus.idle) {
+                      return const SizedBox.shrink();
+                    }
+                    final isErr = syncState.status == CloudSyncStatus.error ||
+                        syncState.status == CloudSyncStatus.partialError;
+                    final label = syncState.isSyncing
+                        ? 'Syncing cloud library...'
+                        : isErr
+                            ? (syncState.errorMessage ?? 'Sync incomplete')
+                            : 'Cloud library synced';
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Row(
+                        children: [
+                          if (syncState.isSyncing)
+                            const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
+                                color: AppTheme.primary,
+                              ),
+                            )
+                          else
+                            Icon(
+                              isErr
+                                  ? Icons.cloud_off_rounded
+                                  : Icons.cloud_done_rounded,
+                              size: 14,
+                              color: isErr ? AppTheme.danger : AppTheme.success,
+                            ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isErr
+                                    ? AppTheme.danger
+                                    : AppTheme.textMuted,
+                              ),
+                            ),
+                          ),
+                          if (isErr)
+                            TextButton(
+                              onPressed: _handleManualRefresh,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                minimumSize: const Size(0, 28),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: const Text(
+                                'Retry',
+                                style: TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
                 const SizedBox(height: 10),
                 Expanded(child: _buildBody(filteredFiles)),
               ],
@@ -528,24 +646,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.only(bottom: 24),
-      itemCount: filteredFiles.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final document = filteredFiles[index];
-        final bookmarkCount = _bookmarkCounts[document.id] ?? 0;
-        final hasNotes = _docsWithNotes.contains(document.id);
-        return _LibraryDocumentCard(
-          document: document,
-          sizeLabel: _formatBytes(document.size),
-          bookmarkCount: bookmarkCount,
-          hasNotes: hasNotes,
-          onOpen: () => openDocument(document),
-          onOpenNotes: () => openStudyNotes(document),
-          onOpenActions: () => _openDocumentActions(document),
-        );
-      },
+    return RefreshIndicator(
+      onRefresh: _handleManualRefresh,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 24),
+        itemCount: filteredFiles.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final document = filteredFiles[index];
+          final bookmarkCount = _bookmarkCounts[document.id] ?? 0;
+          final hasNotes = _docsWithNotes.contains(document.id);
+          return _LibraryDocumentCard(
+            document: document,
+            sizeLabel: _formatBytes(document.size),
+            bookmarkCount: bookmarkCount,
+            hasNotes: hasNotes,
+            onOpen: () => openDocument(document),
+            onOpenNotes: () => openStudyNotes(document),
+            onOpenActions: () => _openDocumentActions(document),
+          );
+        },
+      ),
     );
   }
 }

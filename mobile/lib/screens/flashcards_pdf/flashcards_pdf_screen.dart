@@ -47,7 +47,13 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
   int _currentIndex = 0;
   bool _showBack = false;
   bool _showSetup = false;
+  bool _showResults = false;
+  bool _isCompleting = false;
+  bool _sessionLogged = false;
   bool _cardFocused = false;
+
+  bool get _isLastCard =>
+      _cards.isNotEmpty && _currentIndex == _cards.length - 1;
 
   @override
   void initState() {
@@ -147,6 +153,9 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
         _currentIndex = 0;
         _showBack = false;
         _showSetup = false;
+        _showResults = false;
+        _isCompleting = false;
+        _sessionLogged = false;
         _partialWarning = !complete && cards.length < requestedCount
             ? 'Generated ${cards.length} of $requestedCount requested flashcards. Showing all distinct verified cards.'
             : null;
@@ -196,6 +205,8 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
       _cards = shuffled;
       _currentIndex = 0;
       _showBack = false;
+      _showResults = false;
+      _sessionLogged = false;
     });
   }
 
@@ -204,6 +215,46 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
       _currentIndex = index;
       _showBack = false;
     });
+  }
+
+  Future<void> _completeSession() async {
+    if (_cards.isEmpty || _isCompleting || _showResults) return;
+    setState(() => _isCompleting = true);
+
+    try {
+      final totalCount = _cards.length;
+      final masteredCount = _cards.where((c) => c.isMastered).length;
+      final pct =
+          totalCount == 0 ? 0 : ((masteredCount / totalCount) * 100).round();
+
+      await FlashcardsStorageService.saveFlashcards(widget.documentId, _cards);
+
+      if (!_sessionLogged) {
+        _sessionLogged = true;
+        await StudyHistoryService.logActivity(
+          documentId: widget.documentId,
+          documentTitle: widget.fileName,
+          activityType: 'flashcards',
+          detail:
+              'Completed $totalCount ${totalCount == 1 ? 'card' : 'cards'}: $masteredCount mastered ($pct%)',
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _showResults = true;
+        _isCompleting = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isCompleting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not save session: ${_formatError(error)}'),
+          backgroundColor: AppTheme.danger,
+        ),
+      );
+    }
   }
 
   String _formatError(Object error) {
@@ -240,18 +291,22 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
         ),
         actions: _cards.isNotEmpty && !_isGenerating && !_showSetup
             ? [
-                IconButton(
-                  tooltip: 'Shuffle Cards',
-                  constraints:
-                      const BoxConstraints(minWidth: 48, minHeight: 48),
-                  onPressed: _shuffleCards,
-                  icon: const Icon(Icons.shuffle_rounded),
-                ),
+                if (!_showResults)
+                  IconButton(
+                    tooltip: 'Shuffle Cards',
+                    constraints:
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    onPressed: _shuffleCards,
+                    icon: const Icon(Icons.shuffle_rounded),
+                  ),
                 IconButton(
                   tooltip: 'Deck Setup',
                   constraints:
                       const BoxConstraints(minWidth: 48, minHeight: 48),
-                  onPressed: () => setState(() => _showSetup = true),
+                  onPressed: () => setState(() {
+                    _showSetup = true;
+                    _showResults = false;
+                  }),
                   icon: const Icon(
                     Icons.tune_rounded,
                     color: AppTheme.textMuted,
@@ -361,6 +416,10 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
 
     if (_cards.isEmpty || _showSetup) {
       return _buildSetupView();
+    }
+
+    if (_showResults) {
+      return _buildResultsView();
     }
 
     return _buildDeckView(reduceMotion);
@@ -726,11 +785,15 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: ElevatedButton.icon(
-                        onPressed: _currentIndex + 1 < _cards.length
-                            ? () => _goToCard(_currentIndex + 1)
-                            : null,
-                        icon: const Icon(Icons.arrow_forward_rounded),
-                        label: const Text('Next'),
+                        onPressed: _isLastCard
+                            ? (_isCompleting ? null : _completeSession)
+                            : () => _goToCard(_currentIndex + 1),
+                        icon: Icon(
+                          _isLastCard
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.arrow_forward_rounded,
+                        ),
+                        label: Text(_isLastCard ? 'Finish' : 'Next'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppTheme.primary,
                           disabledBackgroundColor:
@@ -752,6 +815,209 @@ class _FlashcardsPdfScreenState extends State<FlashcardsPdfScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildResultsView() {
+    final totalCount = _cards.length;
+    final masteredCount = _cards.where((c) => c.isMastered).length;
+    final remainingCount = totalCount - masteredCount;
+    final pct =
+        totalCount == 0 ? 0 : ((masteredCount / totalCount) * 100).round();
+
+    return SingleChildScrollView(
+      key: const ValueKey('results_deck'),
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: AppTheme.surfaceElevated,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: AppTheme.primary.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Column(
+              children: [
+                Icon(
+                  remainingCount == 0
+                      ? Icons.emoji_events_rounded
+                      : Icons.style_rounded,
+                  color: remainingCount == 0
+                      ? const Color(0xFFFBBF24)
+                      : AppTheme.secondary,
+                  size: 52,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Session Complete',
+                  style: TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '$masteredCount / $totalCount Mastered',
+                  style: const TextStyle(
+                    color: AppTheme.textMain,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Mastery: $pct%',
+                  style: const TextStyle(
+                    color: AppTheme.secondary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppTheme.borderSubtle),
+                        ),
+                        child: Text(
+                          'Mastered: $masteredCount',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xFF22C55E),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppTheme.borderSubtle),
+                        ),
+                        child: Text(
+                          'Remaining: $remainingCount',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: remainingCount == 0
+                                ? AppTheme.textMuted
+                                : AppTheme.warning,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () {
+                    setState(() {
+                      _currentIndex = 0;
+                      _showBack = false;
+                      _showResults = false;
+                      _sessionLogged = false;
+                    });
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.textMain,
+                    side: const BorderSide(color: AppTheme.primary),
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text('Review Again'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () {
+                    setState(() {
+                      _showSetup = true;
+                      _showResults = false;
+                    });
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primary,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text('New Deck'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          for (var i = 0; i < _cards.length; i++)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppTheme.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.borderSubtle),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Card ${i + 1}: ${_cards[i].front}',
+                    style: const TextStyle(
+                      color: AppTheme.textMain,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _cards[i].isMastered ? 'Mastered' : 'Remaining',
+                    style: TextStyle(
+                      color: _cards[i].isMastered
+                          ? const Color(0xFF22C55E)
+                          : AppTheme.warning,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

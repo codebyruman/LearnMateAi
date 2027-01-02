@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants/api_constants.dart';
 import '../models/chat_message.dart';
+import 'authenticated_api_client.dart';
+import 'document_storage_service.dart';
+import 'local_storage_scope.dart';
+import 'pdf_storage_service.dart';
 
 class RagIndexStatus {
   final String documentId;
@@ -77,117 +79,99 @@ class RagAnswerResult {
 }
 
 class AiChatService {
-  static const String _pendingDeletesKey = 'pending_rag_deletes';
-
-  static Map<String, String> _requestHeaders({bool isJson = false}) {
-    return {
-      if (isJson) 'Content-Type': 'application/json',
-      if (kDebugMode) 'X-User-Id': 'local_default',
-    };
-  }
-
-  static dynamic _decodeJsonSafely(String body) {
-    if (body.isEmpty) return null;
-    try {
-      return jsonDecode(body);
-    } on FormatException {
-      return null;
-    }
-  }
-
-  static String _extractErrorMessage(
-    dynamic responseData,
-    int statusCode,
-    String fallback,
-  ) {
-    if (responseData is Map && responseData['detail'] != null) {
-      return responseData['detail'].toString();
-    }
-    return '$fallback (HTTP $statusCode).';
-  }
+  static String get _pendingDeletesKey =>
+      LocalStorageScope.scopedKey('pending_rag_deletes');
 
   static Future<RagIndexStatus> getDocumentStatus(
     String documentId, {
     http.Client? client,
+    AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
-    final ownedClient = client == null;
-    final activeClient = client ?? http.Client();
+    final api = apiClient ?? AuthenticatedApiClient.instance;
+    final storage = pdfStorage ?? PdfStorageService.instance;
     final uri = Uri.parse(
       '${ApiConstants.baseUrl}/rag/documents/${Uri.encodeComponent(documentId)}/status',
     );
 
     try {
-      final response = await activeClient
-          .get(uri, headers: _requestHeaders())
-          .timeout(const Duration(seconds: 20));
-      final data = _decodeJsonSafely(response.body);
+      final response = await api.get(
+        uri,
+        timeout: const Duration(seconds: 20),
+        client: client,
+      );
+      final data = AuthenticatedApiClient.decodeJsonSafely(response.body);
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
-        unawaited(flushPendingDeletions(client: activeClient));
+        unawaited(flushPendingDeletions(client: client, apiClient: api));
+        unawaited(storage.flushPendingStorageDeletions());
         return RagIndexStatus.fromJson(data);
       }
       throw Exception(
-        _extractErrorMessage(
-          data,
-          response.statusCode,
-          'Unable to check document index status',
+        AuthenticatedApiClient.extractErrorMessage(
+          response,
+          fallback: 'Unable to check document index status',
+          decodedBody: data,
         ),
       );
     } on TimeoutException {
       throw Exception('Timed out while checking document index status.');
-    } on SocketException catch (error) {
-      throw ApiConstants.connectionException(error);
-    } on http.ClientException catch (error) {
-      throw ApiConstants.connectionException(error);
-    } finally {
-      if (ownedClient) activeClient.close();
     }
   }
 
   static Future<RagIndexResult> indexDocument({
     required String documentId,
     required String filePath,
+    String? storagePath,
+    String? filename,
     bool forceReindex = false,
     http.Client? client,
+    AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
-    final ownedClient = client == null;
-    final activeClient = client ?? http.Client();
+    final api = apiClient ?? AuthenticatedApiClient.instance;
+    final storage = pdfStorage ?? PdfStorageService.instance;
     final uri = Uri.parse('${ApiConstants.baseUrl}/rag/documents/index');
-    final request = http.MultipartRequest('POST', uri);
-
-    request.headers.addAll(_requestHeaders());
-    request.fields['document_id'] = documentId;
-    request.fields['force_reindex'] = forceReindex.toString();
-    request.files.add(await http.MultipartFile.fromPath('file', filePath));
+    final effectiveFilename = filename?.trim().isNotEmpty == true
+        ? filename!.trim()
+        : await DocumentStorageService.resolveDocumentFilename(
+            documentId: documentId,
+            filePath: filePath,
+          );
 
     try {
-      final streamedResponse = await activeClient
-          .send(request)
-          .timeout(const Duration(minutes: 3));
-      final response = await http.Response.fromStream(streamedResponse);
-      final data = _decodeJsonSafely(response.body);
+      final response = await DocumentStorageService.sendPdfAiRequest(
+        uri: uri,
+        filePath: filePath,
+        documentId: documentId,
+        storagePath: storagePath,
+        fields: {
+          'force_reindex': forceReindex.toString(),
+          if (api.isCloudAuthRequired) 'filename': effectiveFilename,
+        },
+        timeout: const Duration(minutes: 3),
+        client: client,
+        apiClient: api,
+        pdfStorage: storage,
+      );
+      final data = AuthenticatedApiClient.decodeJsonSafely(response.body);
 
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
-        unawaited(flushPendingDeletions(client: activeClient));
+        unawaited(flushPendingDeletions(client: client, apiClient: api));
+        unawaited(storage.flushPendingStorageDeletions());
         return RagIndexResult.fromJson(data);
       }
 
       throw Exception(
-        _extractErrorMessage(
-          data,
-          response.statusCode,
-          'Unable to index PDF for RAG search',
+        AuthenticatedApiClient.extractErrorMessage(
+          response,
+          fallback: 'Unable to index PDF for RAG search',
+          decodedBody: data,
         ),
       );
     } on TimeoutException {
       throw Exception(
         'Timed out while indexing the PDF. Please check your connection and try again.',
       );
-    } on SocketException catch (error) {
-      throw ApiConstants.connectionException(error);
-    } on http.ClientException catch (error) {
-      throw ApiConstants.connectionException(error);
-    } finally {
-      if (ownedClient) activeClient.close();
     }
   }
 
@@ -195,17 +179,20 @@ class AiChatService {
     required String documentId,
     required String filePath,
     required String question,
+    String? storagePath,
+    String? filename,
     List<ChatMessage> history = const [],
     int topK = 5,
     http.Client? client,
+    AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final cleanedQuestion = question.trim();
     if (cleanedQuestion.isEmpty) {
       throw Exception('Please enter a question.');
     }
 
-    final ownedClient = client == null;
-    final activeClient = client ?? http.Client();
+    final api = apiClient ?? AuthenticatedApiClient.instance;
     final uri = Uri.parse('${ApiConstants.baseUrl}/rag/ask');
 
     Future<http.Response> sendAsk() {
@@ -223,9 +210,12 @@ class AiChatService {
             .toList(),
         'top_k': topK,
       });
-      return activeClient
-          .post(uri, headers: _requestHeaders(isJson: true), body: payload)
-          .timeout(const Duration(minutes: 2));
+      return api.postJson(
+        uri,
+        body: payload,
+        timeout: const Duration(minutes: 2),
+        client: client,
+      );
     }
 
     try {
@@ -235,13 +225,17 @@ class AiChatService {
         await indexDocument(
           documentId: documentId,
           filePath: filePath,
+          storagePath: storagePath,
+          filename: filename,
           forceReindex: response.statusCode == 422,
-          client: activeClient,
+          client: client,
+          apiClient: api,
+          pdfStorage: pdfStorage,
         );
         response = await sendAsk();
       }
 
-      final data = _decodeJsonSafely(response.body);
+      final data = AuthenticatedApiClient.decodeJsonSafely(response.body);
       if (response.statusCode == 200 &&
           data is Map<String, dynamic> &&
           data['answer'] is String) {
@@ -267,22 +261,16 @@ class AiChatService {
       }
 
       throw Exception(
-        _extractErrorMessage(
-          data,
-          response.statusCode,
-          'Unable to answer question',
+        AuthenticatedApiClient.extractErrorMessage(
+          response,
+          fallback: 'Unable to answer question',
+          decodedBody: data,
         ),
       );
     } on TimeoutException {
       throw Exception(
         'Request timed out while waiting for AI response. Please try again.',
       );
-    } on SocketException catch (error) {
-      throw ApiConstants.connectionException(error);
-    } on http.ClientException catch (error) {
-      throw ApiConstants.connectionException(error);
-    } finally {
-      if (ownedClient) activeClient.close();
     }
   }
 
@@ -291,25 +279,25 @@ class AiChatService {
   static Future<bool> deleteIndexedDocument(
     String documentId, {
     http.Client? client,
+    AuthenticatedApiClient? apiClient,
   }) async {
-    final ownedClient = client == null;
-    final activeClient = client ?? http.Client();
+    final api = apiClient ?? AuthenticatedApiClient.instance;
     final uri = Uri.parse(
       '${ApiConstants.baseUrl}/rag/documents/${Uri.encodeComponent(documentId)}',
     );
 
     try {
-      final response = await activeClient
-          .delete(uri, headers: _requestHeaders())
-          .timeout(const Duration(seconds: 12));
+      final response = await api.delete(
+        uri,
+        timeout: const Duration(seconds: 12),
+        client: client,
+      );
       if (response.statusCode == 200) {
         await _removePendingDelete(documentId);
         return true;
       }
     } catch (_) {
       // Queue below so deletion can be retried cleanly later.
-    } finally {
-      if (ownedClient) activeClient.close();
     }
 
     await _queuePendingDelete(documentId);
@@ -338,58 +326,71 @@ class AiChatService {
     await prefs.setStringList(_pendingDeletesKey, pending);
   }
 
-  static Future<void> flushPendingDeletions({http.Client? client}) async {
+  static Future<void> flushPendingDeletions({
+    http.Client? client,
+    AuthenticatedApiClient? apiClient,
+  }) async {
+    final scopeUserAtStart = LocalStorageScope.activeUserId;
     final pending = await getPendingDeletions();
     if (pending.isEmpty) return;
 
-    final ownedClient = client == null;
-    final activeClient = client ?? http.Client();
-    try {
-      for (final docId in List<String>.from(pending)) {
-        final uri = Uri.parse(
-          '${ApiConstants.baseUrl}/rag/documents/${Uri.encodeComponent(docId)}',
-        );
-        try {
-          final resp = await activeClient
-              .delete(uri, headers: _requestHeaders())
-              .timeout(const Duration(seconds: 8));
-          if (resp.statusCode == 200) {
-            await _removePendingDelete(docId);
-          }
-        } catch (_) {
-          break; // Backend still unreachable; keep remaining queued items.
-        }
+    final api = apiClient ?? AuthenticatedApiClient.instance;
+    for (final docId in List<String>.from(pending)) {
+      if (LocalStorageScope.activeUserId != scopeUserAtStart) {
+        break; // Active user switched/logged out; never delete under another identity.
       }
-    } finally {
-      if (ownedClient) activeClient.close();
+      final uri = Uri.parse(
+        '${ApiConstants.baseUrl}/rag/documents/${Uri.encodeComponent(docId)}',
+      );
+      try {
+        final resp = await api.delete(
+          uri,
+          timeout: const Duration(seconds: 8),
+          client: client,
+        );
+        if (resp.statusCode == 200 &&
+            LocalStorageScope.activeUserId == scopeUserAtStart) {
+          await _removePendingDelete(docId);
+        }
+      } catch (_) {
+        break; // Backend/auth unavailable; keep remaining queued items.
+      }
     }
   }
 
-  /// Legacy stateless multipart fallback kept for backward compatibility.
+  /// Sends a stateless `/chat-pdf` query using `storage_path` in cloud mode or
+  /// multipart file upload in local development mode.
   static Future<String> askPdfQuestion({
     required String filePath,
     required String question,
+    String? documentId,
+    String? storagePath,
     List<ChatMessage> history = const [],
+    http.Client? client,
+    AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final uri = Uri.parse('${ApiConstants.baseUrl}/chat-pdf');
-    final request = http.MultipartRequest('POST', uri);
-
-    request.fields['question'] = question;
-    request.fields['history'] = jsonEncode(
-      history.map((m) => {'role': m.role, 'text': m.text}).toList(),
-    );
-
-    request.files.add(
-      await http.MultipartFile.fromPath('file', filePath),
-    );
 
     try {
-      final streamedResponse = await request.send().timeout(
-            const Duration(minutes: 2),
-          );
-
-      final response = await http.Response.fromStream(streamedResponse);
-      final responseData = _decodeJsonSafely(response.body);
+      final response = await DocumentStorageService.sendPdfAiRequest(
+        uri: uri,
+        filePath: filePath,
+        documentId: documentId,
+        storagePath: storagePath,
+        fields: {
+          'question': question,
+          'history': jsonEncode(
+            history.map((m) => {'role': m.role, 'text': m.text}).toList(),
+          ),
+        },
+        timeout: const Duration(minutes: 2),
+        client: client,
+        apiClient: apiClient,
+        pdfStorage: pdfStorage,
+      );
+      final responseData =
+          AuthenticatedApiClient.decodeJsonSafely(response.body);
 
       if (response.statusCode == 200 &&
           responseData is Map &&
@@ -397,22 +398,17 @@ class AiChatService {
         return responseData['answer'] as String;
       }
 
-      final errorMessage = responseData is Map
-          ? responseData['detail']?.toString()
-          : null;
-
       throw Exception(
-        errorMessage ??
-            'Unable to answer question (HTTP ${response.statusCode}).',
+        AuthenticatedApiClient.extractErrorMessage(
+          response,
+          fallback: 'Unable to answer question',
+          decodedBody: responseData,
+        ),
       );
     } on TimeoutException {
       throw Exception(
         'Request timed out while waiting for AI response. Please try again.',
       );
-    } on SocketException catch (error) {
-      throw ApiConstants.connectionException(error);
-    } on http.ClientException catch (error) {
-      throw ApiConstants.connectionException(error);
     }
   }
 }

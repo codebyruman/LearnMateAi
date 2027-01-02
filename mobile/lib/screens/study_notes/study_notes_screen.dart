@@ -88,9 +88,14 @@ class _StudyNotesScreenState extends State<StudyNotesScreen> {
     });
 
     try {
-      final generatedContent = await widget.generateNotes(
-        filePath: widget.filePath,
-      );
+      final generatedContent = widget.generateNotes == AiSummaryService.summarizePdf
+          ? await AiSummaryService.summarizePdf(
+              filePath: widget.filePath,
+              documentId: widget.documentId,
+            )
+          : await widget.generateNotes(
+              filePath: widget.filePath,
+            );
 
       final trimmedContent = generatedContent.trim();
       if (trimmedContent.isEmpty) {

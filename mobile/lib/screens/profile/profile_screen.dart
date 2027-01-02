@@ -1,9 +1,13 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/app_theme.dart';
+import '../../core/config/app_config.dart';
 import '../../core/constants/api_constants.dart';
 import '../../services/analytics_service.dart';
+import '../../services/auth_service.dart';
+import '../../services/cloud_sync_service.dart';
 import '../../services/document_storage_service.dart';
 import '../../services/profile_storage_service.dart';
 import '../../services/study_history_service.dart';
@@ -13,7 +17,14 @@ import '../analytics/learning_analytics_screen.dart';
 import '../planner/study_planner_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final AuthService? authService;
+  final bool? isDebugModeOverride;
+
+  const ProfileScreen({
+    super.key,
+    this.authService,
+    this.isDebugModeOverride,
+  });
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -22,10 +33,15 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   UserProfile _profile = const UserProfile();
   LearningAnalyticsSummary? _summary;
+  bool _isSigningOut = false;
+
+  AuthService get _auth => widget.authService ?? AuthService.instance;
+  bool get _isDebugMode => widget.isDebugModeOverride ?? kDebugMode;
 
   @override
   void initState() {
     super.initState();
+    _auth.stateListenable.addListener(_onAuthChanged);
     ProfileStorageService.changeVersion.addListener(_loadData);
     DocumentStorageService.documentsVersion.addListener(_loadData);
     StudyHistoryService.changeVersion.addListener(_loadData);
@@ -35,11 +51,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
+    _auth.stateListenable.removeListener(_onAuthChanged);
     ProfileStorageService.changeVersion.removeListener(_loadData);
     DocumentStorageService.documentsVersion.removeListener(_loadData);
     StudyHistoryService.changeVersion.removeListener(_loadData);
     StudyPlannerStorageService.changeVersion.removeListener(_loadData);
     super.dispose();
+  }
+
+  void _onAuthChanged() {
+    if (mounted) _loadData();
   }
 
   Future<void> _loadData() async {
@@ -60,10 +81,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _configureBackendUrlDialog() async {
+    if (!_isDebugMode) return;
     await showDialog<void>(
       context: context,
       builder: (_) => _BackendUrlDialog(profile: _profile),
     );
+  }
+
+  Future<void> _confirmAndSignOut() async {
+    if (_isSigningOut) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Sign Out?'),
+          content: const Text(
+            'You will return to the sign-in screen. Your account-scoped local files stay isolated and will not be shared with other accounts.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              key: const Key('confirm_sign_out_button'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Sign Out'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+    setState(() => _isSigningOut = true);
+
+    try {
+      await _auth.signOut();
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AuthService.mapAuthError(error)),
+          backgroundColor: AppTheme.danger,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSigningOut = false);
+    }
   }
 
   void _showAboutDialog() {
@@ -143,7 +210,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${_profile.email} · Goal ${_profile.dailyGoalMinutes} min/day',
+                              '${_auth.currentUser?.email ?? _profile.email} · Goal ${_profile.dailyGoalMinutes} min/day',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -252,9 +319,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ),
                 const SizedBox(height: 18),
-                const Text(
-                  'PREFERENCES & SERVER',
-                  style: TextStyle(
+                Text(
+                  _isDebugMode ? 'PREFERENCES & SERVER' : 'PREFERENCES',
+                  style: const TextStyle(
                     color: AppTheme.textMuted,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -272,14 +339,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       onTap: _editProfileDialog,
                     ),
                     const Divider(height: 1, color: AppTheme.border),
-                    _ProfileSettingRow(
-                      icon: Icons.dns_outlined,
-                      iconColor: AppTheme.secondary,
-                      title: 'Backend Server URL',
-                      subtitle: _profile.backendUrl,
-                      onTap: _configureBackendUrlDialog,
-                    ),
-                    const Divider(height: 1, color: AppTheme.border),
+                    if (_isDebugMode) ...[
+                      _ProfileSettingRow(
+                        icon: Icons.dns_outlined,
+                        iconColor: AppTheme.secondary,
+                        title: 'Backend Server URL',
+                        subtitle: _profile.backendUrl,
+                        onTap: _configureBackendUrlDialog,
+                      ),
+                      const Divider(height: 1, color: AppTheme.border),
+                    ],
                     _ProfileSettingRow(
                       icon: Icons.storage_rounded,
                       iconColor: AppTheme.success,
@@ -299,12 +368,82 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ],
                 ),
+                if (_auth.isAuthenticated) ...[
+                  const SizedBox(height: 18),
+                  const Text(
+                    'ACCOUNT',
+                    style: TextStyle(
+                      color: AppTheme.textMuted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.7,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _ProfileGroupCard(
+                    children: [
+                      ValueListenableBuilder<CloudSyncState>(
+                        valueListenable:
+                            CloudSyncService.instance.stateListenable,
+                        builder: (context, syncState, _) {
+                          final isErr =
+                              syncState.status == CloudSyncStatus.error ||
+                                  syncState.status ==
+                                      CloudSyncStatus.partialError;
+                          final subtitle = syncState.isSyncing
+                              ? 'Syncing study data...'
+                              : isErr
+                                  ? (syncState.errorMessage ??
+                                      'Sync incomplete. Tap to retry.')
+                                  : syncState.status == CloudSyncStatus.synced &&
+                                          syncState.lastSyncedAt != null
+                                      ? 'Last synced ${_formatSyncTime(syncState.lastSyncedAt!)}'
+                                      : 'Tap to sync study data';
+                          return _ProfileSettingRow(
+                            key: const Key('profile_cloud_sync_button'),
+                            icon: isErr
+                                ? Icons.sync_problem_rounded
+                                : Icons.cloud_sync_rounded,
+                            iconColor: isErr
+                                ? AppTheme.danger
+                                : syncState.status == CloudSyncStatus.synced
+                                    ? AppTheme.success
+                                    : AppTheme.secondary,
+                            title: isErr ? 'Retry Cloud Sync' : 'Cloud Sync',
+                            subtitle: subtitle,
+                            onTap: syncState.isSyncing
+                                ? () {}
+                                : () => CloudSyncService.instance
+                                    .syncNow(force: true),
+                          );
+                        },
+                      ),
+                      const Divider(height: 1, color: AppTheme.border),
+                      _ProfileSettingRow(
+                        key: const Key('profile_logout_button'),
+                        icon: Icons.logout_rounded,
+                        iconColor: AppTheme.danger,
+                        title: _isSigningOut ? 'Signing Out...' : 'Sign Out',
+                        subtitle:
+                            _auth.currentUser?.email ?? 'Authenticated session',
+                        onTap: _isSigningOut ? () {} : _confirmAndSignOut,
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
         ),
       ),
     );
+  }
+
+  String _formatSyncTime(DateTime utcTime) {
+    final local = utcTime.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
   }
 
   Widget _buildStatCard(
@@ -377,6 +516,7 @@ class _ProfileSettingRow extends StatefulWidget {
   final VoidCallback onTap;
 
   const _ProfileSettingRow({
+    super.key,
     required this.icon,
     required this.iconColor,
     required this.title,
@@ -571,11 +711,20 @@ class _BackendUrlDialogState extends State<_BackendUrlDialog> {
   }
 
   Future<void> _testConnection() async {
+    final base = _urlController.text.trim().replaceAll(RegExp(r'/+$'), '');
+    final validationErr = AppConfig.validateBackendUrl(
+      base,
+      requireHttps: false,
+    );
+    if (validationErr != null) {
+      setState(() => _connectionStatus = validationErr);
+      return;
+    }
+
     setState(() {
       _isTesting = true;
       _connectionStatus = null;
     });
-    final base = _urlController.text.trim().replaceAll(RegExp(r'/+$'), '');
     try {
       final res = await http
           .get(Uri.parse('$base/health'))
@@ -598,12 +747,27 @@ class _BackendUrlDialogState extends State<_BackendUrlDialog> {
 
   Future<void> _save() async {
     if (_isSaving) return;
-    setState(() => _isSaving = true);
-
-    await ProfileStorageService.saveProfile(
-      widget.profile.copyWith(backendUrl: _urlController.text.trim()),
+    final trimmed = _urlController.text.trim();
+    final validationErr = AppConfig.validateBackendUrl(
+      trimmed,
+      requireHttps: false,
     );
-    if (mounted) Navigator.pop(context);
+    if (validationErr != null) {
+      setState(() => _connectionStatus = validationErr);
+      return;
+    }
+
+    setState(() => _isSaving = true);
+    try {
+      await ProfileStorageService.saveBackendUrl(widget.profile, trimmed);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _connectionStatus = e.toString();
+      });
+    }
   }
 
   @override

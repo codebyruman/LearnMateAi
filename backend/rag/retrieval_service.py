@@ -114,14 +114,31 @@ class RagService:
         user_id: str = "local_default",
         force_reindex: bool = False,
     ) -> RagIndexResponse:
+        existing = self.vector_store.get_document_status(document_id, user_id)
+        existing_title = (existing.get("filename") or "").strip()
+        clean_filename = (filename or "").strip()
+        is_synthetic = clean_filename.lower() in {
+            "",
+            "document.pdf",
+            document_id.lower(),
+            f"{document_id.lower()}.pdf",
+        }
+        effective_filename = (
+            existing_title
+            if is_synthetic
+            and existing_title
+            and existing_title.lower()
+            not in {"document.pdf", document_id.lower(), f"{document_id.lower()}.pdf"}
+            else (clean_filename or "Document.pdf")
+        )
+
         ingested = ingest_pdf_bytes(
             pdf_bytes=pdf_bytes,
             document_id=document_id,
-            filename=filename,
+            filename=effective_filename,
             user_id=user_id,
         )
 
-        existing = self.vector_store.get_document_status(document_id, user_id)
         if (
             not force_reindex
             and existing["indexed"]
@@ -132,7 +149,7 @@ class RagService:
             return RagIndexResponse(
                 success=True,
                 document_id=document_id,
-                filename=existing["filename"] or filename,
+                filename=existing_title or effective_filename,
                 status="cached",
                 already_indexed=True,
                 content_hash=ingested.content_hash,
@@ -145,7 +162,7 @@ class RagService:
         chunk_texts = [chunk.text for chunk in ingested.chunks]
         embeddings = self.embedding_service.embed_documents(
             chunk_texts,
-            title=filename,
+            title=effective_filename,
         )
         stored_count = self.vector_store.replace_document_chunks(
             chunks=ingested.chunks,
@@ -156,7 +173,7 @@ class RagService:
         return RagIndexResponse(
             success=True,
             document_id=document_id,
-            filename=filename,
+            filename=effective_filename,
             status="indexed",
             already_indexed=False,
             content_hash=ingested.content_hash,

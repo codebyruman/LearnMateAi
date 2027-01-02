@@ -43,6 +43,8 @@ class AiStudyCompanionScreen extends StatefulWidget {
 }
 
 class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _summaryKey = GlobalKey();
   final GlobalKey _watchLearnKey = GlobalKey();
 
   StudyNote? _note;
@@ -63,6 +65,7 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
   @override
   void dispose() {
     _copiedResetTimer?.cancel();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -262,12 +265,50 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
     }
   }
 
-  Future<void> _scrollToWatchLearn() async {
-    final targetContext = _watchLearnKey.currentContext;
+  Future<void> _scrollToSummary() async {
+    if (!mounted) return;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_scrollController.hasClients) {
+      if (reduceMotion) {
+        _scrollController.jumpTo(0);
+      } else {
+        await _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      return;
+    }
+
+    final targetContext = _summaryKey.currentContext;
     if (targetContext == null) return;
+    await Scrollable.ensureVisible(
+      targetContext,
+      alignment: 0.0,
+      duration:
+          reduceMotion ? Duration.zero : const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Future<void> _scrollToWatchLearn({bool retryAfterFrame = true}) async {
+    if (!mounted) return;
+    final targetContext = _watchLearnKey.currentContext;
+    if (targetContext == null) {
+      if (retryAfterFrame) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            unawaited(_scrollToWatchLearn(retryAfterFrame: false));
+          }
+        });
+      }
+      return;
+    }
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     await Scrollable.ensureVisible(
       targetContext,
+      alignment: 0.0,
       duration:
           reduceMotion ? Duration.zero : const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
@@ -507,68 +548,81 @@ class _AiStudyCompanionScreenState extends State<AiStudyCompanionScreen> {
             color: AppTheme.primary,
             backgroundColor: AppTheme.peachTrack,
           ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+          child: LmSegmentedPill(
+            firstLabel: 'Summary',
+            secondLabel: 'Video Topics (${note.topics.length})',
+            selectedIndex: _activeJumpTab,
+            onChanged: (idx) {
+              setState(() => _activeJumpTab = idx);
+              if (idx == 0) {
+                unawaited(_scrollToSummary());
+              } else {
+                unawaited(_scrollToWatchLearn());
+              }
+            },
+          ),
+        ),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-            children: [
-              _buildSourceHeaderCard(note),
-              const SizedBox(height: 14),
-              LmSegmentedPill(
-                firstLabel: 'Summary',
-                secondLabel: 'Video Topics (${note.topics.length})',
-                selectedIndex: _activeJumpTab,
-                onChanged: (idx) {
-                  setState(() => _activeJumpTab = idx);
-                  if (idx == 1) _scrollToWatchLearn();
-                },
-              ),
-              const SizedBox(height: 20),
-              _buildSectionHeading(
-                tag: 'SECTION A',
-                title: 'Understand',
-                subtitle: 'Structured AI explanation from your PDF',
-                accent: AppTheme.violetAccent,
-                pillBg: AppTheme.pastelLavender,
-              ),
-              const SizedBox(height: 12),
-              if (structured != null)
-                ..._buildStructuredSummaryCards(structured)
-              else
-                _buildLegacyMarkdownCard(note),
-              const SizedBox(height: 20),
-              Container(
-                key: _watchLearnKey,
-                child: _buildSectionHeading(
-                  tag: 'SECTION B',
-                  title: 'Watch & Learn',
-                  subtitle: 'Targeted YouTube educational topic searches',
-                  accent: AppTheme.primary,
-                  pillBg: AppTheme.pastelPeach,
+          child: SingleChildScrollView(
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildSourceHeaderCard(note),
+                const SizedBox(height: 18),
+                Container(
+                  key: _summaryKey,
+                  child: _buildSectionHeading(
+                    tag: 'SECTION A',
+                    title: 'Understand',
+                    subtitle: 'Structured AI explanation from your PDF',
+                    accent: AppTheme.violetAccent,
+                    pillBg: AppTheme.pastelLavender,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              if (note.topics.isNotEmpty)
-                for (final topic in note.topics)
-                  _TopicSearchCard(
-                    topic: topic,
-                    onWatch: () => _openTopicOnYouTube(topic),
-                    onOpenPage: (page) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => PdfPreviewScreen(
-                            filePath: widget.filePath,
-                            fileName: widget.fileName,
-                            documentId: widget.documentId,
-                            initialPage: page,
+                const SizedBox(height: 12),
+                if (structured != null)
+                  ..._buildStructuredSummaryCards(structured)
+                else
+                  _buildLegacyMarkdownCard(note),
+                const SizedBox(height: 20),
+                Container(
+                  key: _watchLearnKey,
+                  child: _buildSectionHeading(
+                    tag: 'SECTION B',
+                    title: 'Watch & Learn',
+                    subtitle: 'Targeted YouTube educational topic searches',
+                    accent: AppTheme.primary,
+                    pillBg: AppTheme.pastelPeach,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (note.topics.isNotEmpty)
+                  for (final topic in note.topics)
+                    _TopicSearchCard(
+                      topic: topic,
+                      onWatch: () => _openTopicOnYouTube(topic),
+                      onOpenPage: (page) {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PdfPreviewScreen(
+                              filePath: widget.filePath,
+                              fileName: widget.fileName,
+                              documentId: widget.documentId,
+                              initialPage: page,
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  )
-              else
-                _buildEmptyTopicsCard(hasLegacyNote: structured == null),
-            ],
+                        );
+                      },
+                    )
+                else
+                  _buildEmptyTopicsCard(hasLegacyNote: structured == null),
+              ],
+            ),
           ),
         ),
       ],

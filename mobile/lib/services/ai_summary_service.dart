@@ -1,13 +1,13 @@
 
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/constants/api_constants.dart';
 import '../models/study_note.dart';
+import 'authenticated_api_client.dart';
+import 'document_storage_service.dart';
+import 'pdf_storage_service.dart';
 
 class StudyCompanionResponseData {
   final String documentName;
@@ -29,66 +29,65 @@ class AiSummaryService {
   static Future<dynamic> _postPdf({
     required String path,
     required String filePath,
+    String? documentId,
+    String? storagePath,
     Map<String, String> fields = const {},
+    http.Client? client,
+    AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final uri = Uri.parse('${ApiConstants.baseUrl}$path');
-    final request = http.MultipartRequest('POST', uri);
-
-    if (kDebugMode) {
-      request.headers['X-User-Id'] = 'local_default';
-    }
-    request.fields.addAll(fields);
-    request.files.add(
-      await http.MultipartFile.fromPath(
-        'file',
-        filePath,
-      ),
-    );
 
     try {
-      final streamedResponse = await request.send().timeout(
-        const Duration(minutes: 3),
+      final response = await DocumentStorageService.sendPdfAiRequest(
+        uri: uri,
+        filePath: filePath,
+        documentId: documentId,
+        storagePath: storagePath,
+        fields: fields,
+        timeout: const Duration(minutes: 3),
+        client: client,
+        apiClient: apiClient,
+        pdfStorage: pdfStorage,
       );
-      final response = await http.Response.fromStream(streamedResponse);
 
-      dynamic responseData;
-      if (response.body.isNotEmpty) {
-        try {
-          responseData = jsonDecode(response.body);
-        } on FormatException {
-          responseData = null;
-        }
-      }
+      final responseData =
+          AuthenticatedApiClient.decodeJsonSafely(response.body);
 
       if (response.statusCode == 200 && responseData is Map) {
         return responseData;
       }
 
-      final errorMessage = responseData is Map
-          ? responseData['detail']?.toString()
-          : null;
-
       throw Exception(
-        errorMessage ??
-            'Unable to generate PDF summary (HTTP ${response.statusCode}).',
+        AuthenticatedApiClient.extractErrorMessage(
+          response,
+          fallback: 'Unable to generate PDF summary',
+          decodedBody: responseData,
+        ),
       );
     } on TimeoutException {
       throw Exception(
         'Request timed out while generating summary. Please try again.',
       );
-    } on SocketException catch (error) {
-      throw ApiConstants.connectionException(error);
-    } on http.ClientException catch (error) {
-      throw ApiConstants.connectionException(error);
     }
   }
 
   static Future<String> summarizePdf({
     required String filePath,
+    String? documentId,
+    String? storagePath,
+    http.Client? client,
+    AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final responseData = await _postPdf(
       path: '/summarize-pdf',
       filePath: filePath,
+      documentId: documentId,
+      storagePath: storagePath,
+      client: client,
+      apiClient: apiClient,
+      pdfStorage: pdfStorage,
     );
     if (responseData is Map && responseData['summary'] is String) {
       return responseData['summary'] as String;
@@ -99,14 +98,19 @@ class AiSummaryService {
   static Future<StudyCompanionResponseData> generateStudyCompanion({
     required String filePath,
     String? documentId,
+    String? storagePath,
+    http.Client? client,
+    AuthenticatedApiClient? apiClient,
+    PdfStorageService? pdfStorage,
   }) async {
     final responseData = await _postPdf(
       path: '/study-companion',
       filePath: filePath,
-      fields: {
-        if (documentId != null && documentId.trim().isNotEmpty)
-          'document_id': documentId.trim(),
-      },
+      documentId: documentId,
+      storagePath: storagePath,
+      client: client,
+      apiClient: apiClient,
+      pdfStorage: pdfStorage,
     );
     if (responseData is! Map || responseData['summary'] is! Map) {
       throw Exception('Invalid Study Companion response from server.');
