@@ -16,16 +16,28 @@ class ApiConstants {
   /// Active backend base URL (initialized from BACKEND_BASE_URL or local profile).
   static String baseUrl = defaultBaseUrl;
 
-  /// Applies `--dart-define=BACKEND_BASE_URL=...` if valid, otherwise keeps local default.
-  static String configureFromAppConfig([AppConfig? config]) {
+  /// Returns the default backend URL appropriate for debug vs release mode.
+  static String defaultForMode({bool isReleaseMode = kReleaseMode}) =>
+      isReleaseMode ? cloudBaseUrl : defaultBaseUrl;
+
+  /// Applies `--dart-define=BACKEND_BASE_URL=...` if valid, otherwise keeps safe default.
+  static String configureFromAppConfig([
+    AppConfig? config,
+    bool? isReleaseMode,
+  ]) {
+    final release = isReleaseMode ?? kReleaseMode;
     final resolvedConfig = config ?? AppConfig.fromEnvironment();
-    final err = resolvedConfig.backendUrlValidationError;
+    final err = resolvedConfig.backendUrlValidationErrorFor(
+      isReleaseMode: release,
+    );
     if (err != null) {
       debugPrint('[CONFIG] Invalid BACKEND_BASE_URL ignored: $err');
-      baseUrl = defaultBaseUrl;
+      baseUrl = defaultForMode(isReleaseMode: release);
       return baseUrl;
     }
-    baseUrl = resolvedConfig.resolvedBackendBaseUrl;
+    baseUrl = resolvedConfig.resolvedBackendBaseUrlFor(
+      isReleaseMode: release,
+    );
     return baseUrl;
   }
 

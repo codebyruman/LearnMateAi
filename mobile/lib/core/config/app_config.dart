@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 /// Centralized compile-time environment configuration via `--dart-define`.
 ///
 /// Expected flags:
@@ -76,19 +78,47 @@ class AppConfig {
 
   /// Validates `BACKEND_BASE_URL` when supplied via `--dart-define`.
   /// Returns null when omitted (falls back to emulator/profile config) or valid.
-  String? get backendUrlValidationError {
+  String? get backendUrlValidationError =>
+      backendUrlValidationErrorFor();
+
+  /// Mode-aware validation for `BACKEND_BASE_URL`.
+  /// In release mode, non-HTTPS URLs are always rejected.
+  String? backendUrlValidationErrorFor({bool isReleaseMode = kReleaseMode}) {
     if (backendBaseUrl.isEmpty) return null;
-    if (RegExp(r'\s').hasMatch(backendBaseUrl)) {
-      return 'BACKEND_BASE_URL must not contain whitespace.';
+    return validateBackendUrl(
+      backendBaseUrl,
+      allowEmpty: true,
+      requireHttps: isReleaseMode,
+      label: 'BACKEND_BASE_URL',
+    );
+  }
+
+  /// Validates a backend server URL candidate.
+  /// When [requireHttps] is true, only `https://` URLs are permitted.
+  static String? validateBackendUrl(
+    String rawUrl, {
+    bool allowEmpty = false,
+    bool requireHttps = kReleaseMode,
+    String label = 'Backend URL',
+  }) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) {
+      return allowEmpty ? null : '$label must not be empty.';
     }
-    final parsed = Uri.tryParse(backendBaseUrl);
+    if (RegExp(r'\s').hasMatch(trimmed)) {
+      return '$label must not contain whitespace.';
+    }
+    final parsed = Uri.tryParse(trimmed);
     if (parsed == null ||
         (parsed.scheme != 'http' && parsed.scheme != 'https') ||
         parsed.host.isEmpty) {
-      return 'BACKEND_BASE_URL must be a valid HTTP/HTTPS URL.';
+      return '$label must be a valid HTTP/HTTPS URL.';
+    }
+    if (requireHttps && parsed.scheme != 'https') {
+      return '$label must use HTTPS in release builds.';
     }
     if (parsed.scheme == 'http' && !_isLocalDevelopmentHost(parsed.host)) {
-      return 'Non-local BACKEND_BASE_URL must use HTTPS.';
+      return 'Non-local $label must use HTTPS.';
     }
     return null;
   }
@@ -96,9 +126,18 @@ class AppConfig {
   bool get hasValidBackendOverride =>
       hasBackendBaseUrlOverride && backendUrlValidationError == null;
 
-  String get resolvedBackendBaseUrl => hasValidBackendOverride
-      ? backendBaseUrl
-      : localDevelopmentBackendUrl;
+  /// Resolves the backend base URL for the active build mode.
+  /// Release builds always require HTTPS and default to [cloudBackendUrl].
+  String resolvedBackendBaseUrlFor({bool isReleaseMode = kReleaseMode}) {
+    final modeOverrideErr =
+        backendUrlValidationErrorFor(isReleaseMode: isReleaseMode);
+    if (hasBackendBaseUrlOverride && modeOverrideErr == null) {
+      return backendBaseUrl;
+    }
+    return isReleaseMode ? cloudBackendUrl : localDevelopmentBackendUrl;
+  }
+
+  String get resolvedBackendBaseUrl => resolvedBackendBaseUrlFor();
 
   static String? _validateSupabaseClientKey(String key) {
     if (RegExp(r'\s').hasMatch(key)) {

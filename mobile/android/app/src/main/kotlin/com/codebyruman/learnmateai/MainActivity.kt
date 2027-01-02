@@ -1,4 +1,4 @@
-package com.example.mobile
+package com.codebyruman.learnmateai
 
 import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity

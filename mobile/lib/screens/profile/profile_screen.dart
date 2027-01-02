@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/app_theme.dart';
+import '../../core/config/app_config.dart';
 import '../../core/constants/api_constants.dart';
 import '../../services/analytics_service.dart';
 import '../../services/auth_service.dart';
@@ -16,8 +18,13 @@ import '../planner/study_planner_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   final AuthService? authService;
+  final bool? isDebugModeOverride;
 
-  const ProfileScreen({super.key, this.authService});
+  const ProfileScreen({
+    super.key,
+    this.authService,
+    this.isDebugModeOverride,
+  });
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -29,6 +36,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _isSigningOut = false;
 
   AuthService get _auth => widget.authService ?? AuthService.instance;
+  bool get _isDebugMode => widget.isDebugModeOverride ?? kDebugMode;
 
   @override
   void initState() {
@@ -73,6 +81,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _configureBackendUrlDialog() async {
+    if (!_isDebugMode) return;
     await showDialog<void>(
       context: context,
       builder: (_) => _BackendUrlDialog(profile: _profile),
@@ -310,9 +319,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ),
                 const SizedBox(height: 18),
-                const Text(
-                  'PREFERENCES & SERVER',
-                  style: TextStyle(
+                Text(
+                  _isDebugMode ? 'PREFERENCES & SERVER' : 'PREFERENCES',
+                  style: const TextStyle(
                     color: AppTheme.textMuted,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -330,14 +339,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       onTap: _editProfileDialog,
                     ),
                     const Divider(height: 1, color: AppTheme.border),
-                    _ProfileSettingRow(
-                      icon: Icons.dns_outlined,
-                      iconColor: AppTheme.secondary,
-                      title: 'Backend Server URL',
-                      subtitle: _profile.backendUrl,
-                      onTap: _configureBackendUrlDialog,
-                    ),
-                    const Divider(height: 1, color: AppTheme.border),
+                    if (_isDebugMode) ...[
+                      _ProfileSettingRow(
+                        icon: Icons.dns_outlined,
+                        iconColor: AppTheme.secondary,
+                        title: 'Backend Server URL',
+                        subtitle: _profile.backendUrl,
+                        onTap: _configureBackendUrlDialog,
+                      ),
+                      const Divider(height: 1, color: AppTheme.border),
+                    ],
                     _ProfileSettingRow(
                       icon: Icons.storage_rounded,
                       iconColor: AppTheme.success,
@@ -700,11 +711,20 @@ class _BackendUrlDialogState extends State<_BackendUrlDialog> {
   }
 
   Future<void> _testConnection() async {
+    final base = _urlController.text.trim().replaceAll(RegExp(r'/+$'), '');
+    final validationErr = AppConfig.validateBackendUrl(
+      base,
+      requireHttps: false,
+    );
+    if (validationErr != null) {
+      setState(() => _connectionStatus = validationErr);
+      return;
+    }
+
     setState(() {
       _isTesting = true;
       _connectionStatus = null;
     });
-    final base = _urlController.text.trim().replaceAll(RegExp(r'/+$'), '');
     try {
       final res = await http
           .get(Uri.parse('$base/health'))
@@ -727,12 +747,27 @@ class _BackendUrlDialogState extends State<_BackendUrlDialog> {
 
   Future<void> _save() async {
     if (_isSaving) return;
-    setState(() => _isSaving = true);
-
-    await ProfileStorageService.saveProfile(
-      widget.profile.copyWith(backendUrl: _urlController.text.trim()),
+    final trimmed = _urlController.text.trim();
+    final validationErr = AppConfig.validateBackendUrl(
+      trimmed,
+      requireHttps: false,
     );
-    if (mounted) Navigator.pop(context);
+    if (validationErr != null) {
+      setState(() => _connectionStatus = validationErr);
+      return;
+    }
+
+    setState(() => _isSaving = true);
+    try {
+      await ProfileStorageService.saveBackendUrl(widget.profile, trimmed);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _connectionStatus = e.toString();
+      });
+    }
   }
 
   @override

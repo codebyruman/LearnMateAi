@@ -71,42 +71,89 @@ class ProfileStorageService {
     return true;
   }
 
-  static Future<UserProfile> getProfile() async {
+  static Future<UserProfile> getProfile({
+    bool? isReleaseMode,
+    AppConfig? appConfig,
+  }) async {
     assert(_scopeRegistered);
-    final appConfig = AppConfig.fromEnvironment();
-    final hasValidOverride = appConfig.hasValidBackendOverride;
-    final fallbackUrl = appConfig.resolvedBackendBaseUrl;
+    final release = isReleaseMode ?? kReleaseMode;
+    final config = appConfig ?? AppConfig.fromEnvironment();
+    final hasValidOverride = config.hasBackendBaseUrlOverride &&
+        config.backendUrlValidationErrorFor(isReleaseMode: release) == null;
+    final configuredUrl = config.resolvedBackendBaseUrlFor(
+      isReleaseMode: release,
+    );
 
     final preferences = await SharedPreferences.getInstance();
     final raw = preferences.getString(_profileKey);
     if (raw == null || raw.isEmpty) {
-      ApiConstants.baseUrl = fallbackUrl;
-      return UserProfile(backendUrl: fallbackUrl);
+      ApiConstants.baseUrl = configuredUrl;
+      return UserProfile(backendUrl: configuredUrl);
     }
 
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
         final profile = UserProfile.fromJson(decoded);
-        ApiConstants.baseUrl =
-            hasValidOverride ? fallbackUrl : profile.backendUrl;
+        if (release) {
+          // Release builds must never allow stored preferences to override
+          // the configured HTTPS backend URL or reintroduce cleartext HTTP.
+          ApiConstants.baseUrl = configuredUrl;
+          return profile.copyWith(backendUrl: configuredUrl);
+        }
+        final storedErr = AppConfig.validateBackendUrl(
+          profile.backendUrl,
+          requireHttps: false,
+        );
+        if (hasValidOverride || storedErr != null) {
+          ApiConstants.baseUrl = configuredUrl;
+          return hasValidOverride
+              ? profile
+              : profile.copyWith(backendUrl: configuredUrl);
+        }
+        ApiConstants.baseUrl = profile.backendUrl;
         return profile;
       }
     } catch (_) {
       // Fall back to default profile if stored JSON is invalid.
     }
 
-    ApiConstants.baseUrl = fallbackUrl;
-    return UserProfile(backendUrl: fallbackUrl);
+    ApiConstants.baseUrl = configuredUrl;
+    return UserProfile(backendUrl: configuredUrl);
   }
 
-  static Future<void> saveProfile(UserProfile profile) async {
-    final normalizedUrl = profile.backendUrl.trim().replaceAll(RegExp(r'/+$'), '');
-    final updated = profile.copyWith(
-      backendUrl: normalizedUrl.isEmpty
-          ? ApiConstants.defaultBaseUrl
-          : normalizedUrl,
+  static Future<void> saveProfile(
+    UserProfile profile, {
+    bool? isReleaseMode,
+    AppConfig? appConfig,
+  }) async {
+    final release = isReleaseMode ?? kReleaseMode;
+    final config = appConfig ?? AppConfig.fromEnvironment();
+    final hasValidOverride = config.hasBackendBaseUrlOverride &&
+        config.backendUrlValidationErrorFor(isReleaseMode: release) == null;
+    final configuredUrl = config.resolvedBackendBaseUrlFor(
+      isReleaseMode: release,
     );
+
+    final normalizedUrl = profile.backendUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final String effectiveUrl;
+    if (release) {
+      // Enforce immutable HTTPS backend configuration in release builds.
+      effectiveUrl = configuredUrl;
+    } else if (normalizedUrl.isEmpty) {
+      effectiveUrl = ApiConstants.defaultBaseUrl;
+    } else {
+      final err = AppConfig.validateBackendUrl(
+        normalizedUrl,
+        requireHttps: false,
+      );
+      if (err != null) {
+        throw FormatException(err);
+      }
+      effectiveUrl = normalizedUrl;
+    }
+
+    final updated = profile.copyWith(backendUrl: effectiveUrl);
 
     final preferences = await SharedPreferences.getInstance();
     await preferences.setString(_profileKey, jsonEncode(updated.toJson()));
@@ -114,7 +161,8 @@ class ProfileStorageService {
       LocalStorageScope.scopedKey('profile_updated_at'),
       DateTime.now().toUtc().toIso8601String(),
     );
-    ApiConstants.baseUrl = updated.backendUrl;
+    ApiConstants.baseUrl =
+        (release || hasValidOverride) ? configuredUrl : updated.backendUrl;
     changeVersion.value++;
 
     await CloudSyncService.instance.enqueueMutation(
@@ -132,19 +180,65 @@ class ProfileStorageService {
     );
   }
 
+  /// Updates the custom backend URL in debug builds only.
+  /// Throws [StateError] in release builds and [FormatException] on invalid URLs.
+  static Future<void> saveBackendUrl(
+    UserProfile profile,
+    String rawUrl, {
+    bool? isReleaseMode,
+    AppConfig? appConfig,
+  }) async {
+    final release = isReleaseMode ?? kReleaseMode;
+    if (release) {
+      throw StateError(
+        'Backend Server URL cannot be changed in release builds.',
+      );
+    }
+    final normalized = rawUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final err = AppConfig.validateBackendUrl(normalized, requireHttps: false);
+    if (err != null) {
+      throw FormatException(err);
+    }
+    await saveProfile(
+      profile.copyWith(backendUrl: normalized),
+      isReleaseMode: false,
+      appConfig: appConfig,
+    );
+  }
+
   static Future<void> applyCloudProfile(
     UserProfile profile, {
     required DateTime updatedAt,
+    bool? isReleaseMode,
+    AppConfig? appConfig,
   }) async {
+    final release = isReleaseMode ?? kReleaseMode;
+    final config = appConfig ?? AppConfig.fromEnvironment();
+    final hasValidOverride = config.hasBackendBaseUrlOverride &&
+        config.backendUrlValidationErrorFor(isReleaseMode: release) == null;
+    final configuredUrl = config.resolvedBackendBaseUrlFor(
+      isReleaseMode: release,
+    );
+    final sanitizedProfile =
+        release ? profile.copyWith(backendUrl: configuredUrl) : profile;
+
     final preferences = await SharedPreferences.getInstance();
-    await preferences.setString(_profileKey, jsonEncode(profile.toJson()));
+    await preferences.setString(
+      _profileKey,
+      jsonEncode(sanitizedProfile.toJson()),
+    );
     await preferences.setString(
       LocalStorageScope.scopedKey('profile_updated_at'),
       updatedAt.toUtc().toIso8601String(),
     );
-    final appConfig = AppConfig.fromEnvironment();
-    if (!appConfig.hasValidBackendOverride) {
-      ApiConstants.baseUrl = profile.backendUrl;
+    if (release || hasValidOverride) {
+      ApiConstants.baseUrl = configuredUrl;
+    } else if (AppConfig.validateBackendUrl(
+          sanitizedProfile.backendUrl,
+          requireHttps: false,
+        ) ==
+        null) {
+      ApiConstants.baseUrl = sanitizedProfile.backendUrl;
     }
     changeVersion.value++;
   }
