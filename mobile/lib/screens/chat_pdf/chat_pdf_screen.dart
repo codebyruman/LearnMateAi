@@ -812,9 +812,11 @@ class _ChatPdfScreenState extends State<ChatPdfScreen> {
               ),
             ),
             SizedBox(width: 12),
-            Text(
-              'Searching PDF & generating grounded answer...',
-              style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
+            Flexible(
+              child: Text(
+                'Searching PDF & generating grounded answer...',
+                style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
+              ),
             ),
           ],
         ),

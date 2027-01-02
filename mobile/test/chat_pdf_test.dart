@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -582,5 +583,99 @@ void main() {
     expect(find.textContaining('###'), findsNothing);
     expect(find.textContaining('**'), findsNothing);
     expect(find.byType(Divider), findsOneWidget);
+  });
+
+  testWidgets(
+      'ChatPdfScreen loading thinking bubble wraps cleanly without RenderFlex overflow or overlapping composer across screen sizes',
+      (WidgetTester tester) async {
+    final errors = <FlutterErrorDetails>[];
+    final previousOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      errors.add(details);
+    };
+    addTearDown(() {
+      FlutterError.onError = previousOnError;
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    for (final testCase in const [
+      (size: Size(320, 568), scale: 1.0),
+      (size: Size(360, 780), scale: 1.5),
+      (size: Size(412, 915), scale: 1.0),
+    ]) {
+      tester.view.physicalSize = testCase.size;
+      tester.view.devicePixelRatio = 1.0;
+
+      final responseCompleter = Completer<RagAnswerResult>();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: testCase.size,
+              textScaler: TextScaler.linear(testCase.scale),
+            ),
+            child: ChatPdfScreen(
+              documentId: 'doc_overflow_${testCase.size.width.toInt()}',
+              filePath: '/tmp/overflow.pdf',
+              fileName: 'Overflow_Test.pdf',
+              checkIndexStatus: (id) async => RagIndexStatus(
+                documentId: id,
+                indexed: true,
+                totalPages: 4,
+                chunkCount: 8,
+                compatible: true,
+              ),
+              askRag: ({
+                required String documentId,
+                required String filePath,
+                required String question,
+                List<ChatMessage> history = const [],
+              }) =>
+                  responseCompleter.future,
+            ),
+          ),
+        ),
+      );
+
+      // Let async history/index check finish.
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Summarize section 1');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send Question'));
+
+      // Advance frames while responseCompleter is still pending so loading state renders.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final thinkingFinder =
+          find.text('Searching PDF & generating grounded answer...');
+      expect(thinkingFinder, findsOneWidget);
+      expect(errors, isEmpty);
+      expect(tester.takeException(), isNull);
+
+      final thinkingRect = tester.getRect(thinkingFinder);
+      final composerRect = tester.getRect(find.byType(TextField));
+      expect(
+        thinkingRect.bottom,
+        lessThanOrEqualTo(composerRect.top),
+        reason: 'Loading indicator must stay above the message composer.',
+      );
+      expect(
+        thinkingRect.right,
+        lessThanOrEqualTo(testCase.size.width),
+        reason: 'Loading indicator must stay within screen bounds.',
+      );
+
+      responseCompleter.complete(
+        const RagAnswerResult(answer: 'Done!', grounded: true),
+      );
+      await tester.pumpAndSettle();
+      expect(thinkingFinder, findsNothing);
+      expect(find.text('Done!'), findsOneWidget);
+    }
   });
 }
