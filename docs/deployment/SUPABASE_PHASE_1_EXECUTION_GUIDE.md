@@ -7,8 +7,8 @@
 
 ## 1. Canonical Phase 1 Deliverables (`docs/deployment/`)
 
-1. [001_initial_learnmate_schema.sql](file:///c:/flutterDev/Projects/Own/LearnMateAI/docs/deployment/001_initial_learnmate_schema.sql) — Idempotent schema, `vector` + `pgcrypto` extensions, triggers, 11 RLS-protected tables, HNSW + composite indexes, `match_document_chunks` / `replace_document_chunks` / `delete_document_chunks` RPCs, and private `user-pdfs` Storage bucket + policies. *(Identical copy mirrored at `docs/deployment/migrations/001_initial_learnmate_schema.sql`.)*
-2. [001_verify_phase1_rls_and_pgvector.sql](file:///c:/flutterDev/Projects/Own/LearnMateAI/docs/deployment/001_verify_phase1_rls_and_pgvector.sql) — Read-only catalog checks (`PART A`) + rolled-back (`BEGIN ... ROLLBACK`) SQL-layer multi-user RLS, re-index, `storage_path` constraint, `pgvector` RPC, and `anon` isolation checks (`PART B`). *(Identical copy mirrored at `docs/deployment/migrations/001_verify_phase1_rls_and_pgvector.sql`.)*
+1. [001_initial_learnmate_schema.sql](file:///c:/flutterDev/Projects/Own/LearnMateAI/docs/deployment/001_initial_learnmate_schema.sql) — Idempotent schema, `vector` + `pgcrypto` extensions, triggers, 11 RLS-protected tables, HNSW + composite indexes, `match_document_chunks` / `replace_document_chunks` / `delete_document_chunks` RPCs, and private `user-pdfs` Storage bucket + policies.
+2. [001_verify_phase1_rls_and_pgvector.sql](file:///c:/flutterDev/Projects/Own/LearnMateAI/docs/deployment/001_verify_phase1_rls_and_pgvector.sql) — Read-only catalog checks (`PART A`) + rolled-back (`BEGIN ... ROLLBACK`) SQL-layer multi-user RLS, re-index, `storage_path` constraint, `pgvector` RPC, and `anon` isolation checks (`PART B`).
 3. [SUPABASE_PHASE_1_SECURITY_REVIEW.md](file:///c:/flutterDev/Projects/Own/LearnMateAI/docs/deployment/SUPABASE_PHASE_1_SECURITY_REVIEW.md) — Independent Gravitas + Ponytail Full SQL, RLS, RAG, and Flutter compatibility review (**PASS**).
 
 ---

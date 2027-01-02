@@ -15,7 +15,7 @@
 | **High** | **HIGH-1:** `replace_document_chunks` previously inserted new `chunk_uid` rows *before* deleting stale ones, causing `23505` unique violation on `uq_document_chunks_order (user_id, document_id, chunk_index)` whenever a modified PDF is re-indexed with `chunk_index = 0`. | **Fixed** |
 | **High** | **HIGH-2:** `public.documents.storage_path` lacked a SQL `CHECK` constraint enforcing caller `<user_id>/` folder prefix, and `DELETE /rag/documents/{id}` vector-only deletion lacked an atomic RPC resetting `documents.chunk_count` / `content_hash`. | **Fixed** |
 | **High** | **HIGH-3:** `001_verify_phase1_rls_and_pgvector.sql` previously checked only 2 of 11 tables for `User B`, did not test cross-user `INSERT`/`UPDATE`/`DELETE` forgery, did not verify `hash_v1 -> hash_v2` re-index replacement, did not verify `anon` `match_document_chunks` denial, and risked overclaiming HTTP storage gateway coverage. | **Fixed** |
-| **Medium** | **MED-1:** `quiz_attempts` allowed `score > total_questions`, trigger functions lacked explicit `REVOKE ALL ... FROM PUBLIC`, and SQL files existed only under `docs/deployment/migrations/` instead of directly under `docs/deployment/`. | **Fixed** |
+| **Medium** | **MED-1:** `quiz_attempts` allowed `score > total_questions`, trigger functions lacked explicit `REVOKE ALL ... FROM PUBLIC`, and SQL deliverables were initially placed only under `docs/deployment/migrations/` instead of directly under `docs/deployment/`. | **Fixed** |
 | **Low** | **LOW-1:** Post-migration live HTTP storage upload/download and GoTrue JWT auth tests cannot run inside a SQL transaction and remain gated to manual Dashboard check + Phase 2 integration tests. | Documented |
 
 ---
@@ -49,7 +49,7 @@
 - **Fixes Applied:**
   - Added `CONSTRAINT chk_quiz_attempts_score_bounds CHECK (score <= total_questions)` on `public.quiz_attempts`.
   - Added `REVOKE ALL ON FUNCTION ... FROM PUBLIC` on `set_updated_at()`, `handle_new_user()`, and `delete_document_chunks()`.
-  - Saved canonical deliverables directly at `docs/deployment/001_initial_learnmate_schema.sql` and `docs/deployment/001_verify_phase1_rls_and_pgvector.sql` (and mirrored identically into `docs/deployment/migrations/` without deleting existing files).
+  - Saved canonical deliverables directly at `docs/deployment/001_initial_learnmate_schema.sql` and `docs/deployment/001_verify_phase1_rls_and_pgvector.sql` (previously drafted under `docs/deployment/migrations/`, whose redundant duplicate copies were removed).
 
 ---
 
