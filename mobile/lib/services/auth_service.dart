@@ -260,24 +260,35 @@ class AuthService {
 
   void _ensureGatewaySubscription() {
     if (_gatewaySub != null) return;
-    _gatewaySub = _gateway.sessionChanges.listen((session) {
-      final initState = _readInitState();
-      if (!initState.isReady) return;
-      if (session == null) {
-        if (stateListenable.value.status == AuthGateStatus.authenticated) {
-          _emit(
-            const AuthSnapshot(status: AuthGateStatus.unauthenticated),
-          );
+    _gatewaySub = _gateway.sessionChanges.listen(
+      (session) {
+        final initState = _readInitState();
+        if (!initState.isReady) return;
+        if (session == null) {
+          if (stateListenable.value.status == AuthGateStatus.authenticated) {
+            _emit(
+              const AuthSnapshot(status: AuthGateStatus.unauthenticated),
+            );
+          }
+          return;
         }
-        return;
-      }
-      _emit(
-        AuthSnapshot(
-          status: AuthGateStatus.authenticated,
-          session: session,
-        ),
-      );
-    });
+        _emit(
+          AuthSnapshot(
+            status: AuthGateStatus.authenticated,
+            session: session,
+          ),
+        );
+      },
+      onError: (Object error, StackTrace _) {
+        if (isTransientNetworkError(error)) {
+          debugPrint(
+            '[AUTH] Background token refresh deferred offline (${error.runtimeType})',
+          );
+          return;
+        }
+        debugPrint('[AUTH] Session stream error (${error.runtimeType})');
+      },
+    );
   }
 
   /// Restores persisted Supabase session cleanly or enters offline/error mode.
@@ -324,7 +335,22 @@ class AuthService {
       }
 
       if (session.isExpired) {
-        session = await _gateway.refreshSession();
+        try {
+          session = await _gateway.refreshSession();
+        } catch (error) {
+          if (isTransientNetworkError(error)) {
+            final snap = AuthSnapshot(
+              status: AuthGateStatus.authenticated,
+              session: session,
+            );
+            _emit(snap);
+            debugPrint(
+              '[AUTH] Offline startup: preserved persisted session without network refresh',
+            );
+            return snap;
+          }
+          rethrow;
+        }
         if (session == null || session.isExpired) {
           await _safeLocalClearSignOut();
           const snap = AuthSnapshot(
@@ -344,6 +370,17 @@ class AuthService {
       debugPrint('[AUTH] Session restored cleanly');
       return snap;
     } catch (error) {
+      if (isTransientNetworkError(error)) {
+        final cached = _gateway.currentSession ?? stateListenable.value.session;
+        if (cached != null) {
+          final snap = AuthSnapshot(
+            status: AuthGateStatus.authenticated,
+            session: cached,
+          );
+          _emit(snap);
+          return snap;
+        }
+      }
       await _safeLocalClearSignOut();
       final mapped = mapAuthError(
         error,
@@ -379,7 +416,10 @@ class AuthService {
     if (session.isExpired && refreshIfExpired) {
       try {
         session = await _gateway.refreshSession();
-      } catch (_) {
+      } catch (error) {
+        if (isTransientNetworkError(error)) {
+          return null;
+        }
         session = null;
       }
       if (session == null || session.isExpired) {
@@ -424,7 +464,10 @@ class AuthService {
         ),
       );
       return refreshed.accessToken;
-    } catch (_) {
+    } catch (error) {
+      if (isTransientNetworkError(error)) {
+        return null;
+      }
       await markSessionExpired();
       return null;
     }
@@ -557,6 +600,25 @@ class AuthService {
     await _gatewaySub?.cancel();
     _gatewaySub = null;
     await _stateStreamController.close();
+  }
+
+  /// Returns `true` when [error] represents a transient offline/network condition
+  /// (e.g. DNS lookup failure or `AuthRetryableFetchException`) rather than an
+  /// invalid or revoked user account.
+  static bool isTransientNetworkError(Object error) {
+    if (error is SocketException ||
+        error is TimeoutException ||
+        error is http.ClientException ||
+        error is AuthRetryableFetchException) {
+      return true;
+    }
+    final raw = error.toString().toLowerCase();
+    return raw.contains('authretryablefetchexception') ||
+        raw.contains('socketexception') ||
+        raw.contains('failed host lookup') ||
+        raw.contains('connection refused') ||
+        raw.contains('network is unreachable') ||
+        raw.contains('timed out');
   }
 
   /// Translates low-level Supabase/network errors into safe student messages.

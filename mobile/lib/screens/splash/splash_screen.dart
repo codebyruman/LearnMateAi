@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/app_theme.dart';
 import '../../widgets/auth_session_gate.dart';
@@ -42,7 +41,6 @@ class _SplashScreenState extends State<SplashScreen>
   void initState() {
     super.initState();
     debugPrint('[SPLASH] SplashScreen mounted');
-    _applyLightSystemUi();
 
     _controller = AnimationController(
       vsync: this,
@@ -110,22 +108,6 @@ class _SplashScreenState extends State<SplashScreen>
     });
   }
 
-  Future<void> _applyLightSystemUi() async {
-    try {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      SystemChrome.setSystemUIOverlayStyle(
-        const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          systemNavigationBarColor: AppTheme.background,
-          statusBarIconBrightness: Brightness.dark,
-          systemNavigationBarIconBrightness: Brightness.dark,
-        ),
-      );
-    } catch (_) {
-      // Ignore platform channel failures in headless widget tests.
-    }
-  }
-
   void _navigateToHome() {
     if (_navigated || !mounted) return;
     _navigated = true;
@@ -133,16 +115,15 @@ class _SplashScreenState extends State<SplashScreen>
     _safetyTimer?.cancel();
     debugPrint('[SPLASH] Navigating to MainNavigation');
 
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    // Direct opaque replacement avoids starting the incoming Home screen at
+    // opacity 0.0 over the white launch canvas during shader/JIT warmup.
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
-        transitionDuration:
-            reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
         pageBuilder: (routeContext, _, _) =>
             widget.nextScreenBuilder?.call(routeContext) ??
             const AuthSessionGate(),
-        transitionsBuilder: (_, animation, _, child) =>
-            FadeTransition(opacity: animation, child: child),
       ),
     );
   }

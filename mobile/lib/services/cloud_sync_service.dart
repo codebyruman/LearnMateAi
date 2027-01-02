@@ -283,7 +283,7 @@ class CloudSyncService {
       _downloadInFlight.clear();
       if (snap.status == AuthGateStatus.authenticated && currentUid != null) {
         stateListenable.value = const CloudSyncState(status: CloudSyncStatus.idle);
-        unawaited(syncIfNeeded());
+        _launchBackgroundSync(() => syncIfNeeded());
       } else {
         stateListenable.value = CloudSyncState(
           status: snap.status == AuthGateStatus.offlineUnconfigured
@@ -296,8 +296,17 @@ class CloudSyncService {
 
     if (snap.status == AuthGateStatus.authenticated &&
         stateListenable.value.status == CloudSyncStatus.offline) {
-      unawaited(syncIfNeeded());
+      _launchBackgroundSync(() => syncIfNeeded());
     }
+  }
+
+  void _launchBackgroundSync(Future<CloudSyncState> Function() task) {
+    unawaited(
+      task().catchError((Object error) {
+        debugPrint('[SYNC] Deferred background sync failed (${error.runtimeType})');
+        return state;
+      }),
+    );
   }
 
   /// Runs a sync on startup/login only if stale or missing prior completion.
@@ -338,7 +347,7 @@ class CloudSyncService {
       );
     });
     if (flushInBackground && _syncInFlight == null) {
-      unawaited(flushOutboxOnly());
+      _launchBackgroundSync(() => flushOutboxOnly());
     }
   }
 

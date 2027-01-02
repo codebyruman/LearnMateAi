@@ -10,11 +10,13 @@ import 'main_navigation.dart';
 /// Authentication-aware root router opened cleanly after SplashScreen.
 class AuthSessionGate extends StatefulWidget {
   final AuthService? authService;
+  final CloudSyncService? cloudSyncService;
   final WidgetBuilder? authenticatedBuilder;
 
   const AuthSessionGate({
     super.key,
     this.authService,
+    this.cloudSyncService,
     this.authenticatedBuilder,
   });
 
@@ -24,15 +26,27 @@ class AuthSessionGate extends StatefulWidget {
 
 class _AuthSessionGateState extends State<AuthSessionGate> {
   AuthService get _auth => widget.authService ?? AuthService.instance;
+  CloudSyncService get _sync =>
+      widget.cloudSyncService ?? CloudSyncService.instance;
   bool _retrying = false;
+  bool _syncBindingScheduled = false;
 
   @override
   void initState() {
     super.initState();
-    CloudSyncService.instance.bindAuthLifecycle();
+    _scheduleSyncBindingAfterFirstFrame();
     if (_auth.snapshot.status == AuthGateStatus.restoring) {
       _auth.restoreSession();
     }
+  }
+
+  void _scheduleSyncBindingAfterFirstFrame() {
+    if (_syncBindingScheduled) return;
+    _syncBindingScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _sync.bindAuthLifecycle();
+    });
   }
 
   Future<void> _retryCloudSetup() async {
