@@ -229,6 +229,7 @@ class CloudSyncService {
   );
 
   Future<CloudSyncState>? _syncInFlight;
+  String? _syncInFlightUserId;
   bool _inFlightIsFullSync = false;
   Future<void> _outboxMutex = Future<void>.value();
   final Map<String, Future<String>> _downloadInFlight = {};
@@ -351,19 +352,25 @@ class CloudSyncService {
     bool force = true,
     bool pushOnly = false,
   }) async {
-    if (_syncInFlight != null) {
-      if (force && !_inFlightIsFullSync) {
+    final activeUid = _authService.currentUser?.id.trim();
+    while (_syncInFlight != null) {
+      final accountSwitched =
+          _syncInFlightUserId != null && _syncInFlightUserId != activeUid;
+      final upgradingToFull = force && !_inFlightIsFullSync;
+      if (accountSwitched || upgradingToFull) {
         await _syncInFlight!;
       } else {
         return _syncInFlight!;
       }
     }
+    _syncInFlightUserId = activeUid;
     _inFlightIsFullSync = !pushOnly;
     final future = _runSync(force: force, pushOnly: pushOnly);
     _syncInFlight = future;
     future.whenComplete(() {
       if (identical(_syncInFlight, future)) {
         _syncInFlight = null;
+        _syncInFlightUserId = null;
         _inFlightIsFullSync = false;
       }
     });
@@ -1756,6 +1763,8 @@ class CloudSyncService {
   @visibleForTesting
   void resetForTest() {
     _syncInFlight = null;
+    _syncInFlightUserId = null;
+    _inFlightIsFullSync = false;
     _downloadInFlight.clear();
     _lastBoundUserId = null;
     stateListenable.value = const CloudSyncState(status: CloudSyncStatus.idle);
