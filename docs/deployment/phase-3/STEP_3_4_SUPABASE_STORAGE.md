@@ -20,11 +20,11 @@ Step 3.4 integrates direct, authenticated client-to-Supabase-Storage PDF uploads
 ## Upload Lifecycle (`PdfStorageService` + `DocumentStorageService`)
 
 1. **Pre-upload validation:** `PdfStorageService` verifies `.pdf` extension, rejects empty (`0 B`) or oversized (`> 20 MB`) files, rejects path separators / `..` traversal / encoded traversal in filenames, and validates the `%PDF-` magic header.
-2. **Direct Storage upload:** In cloud mode (`AuthenticatedApiClient.isCloudAuthRequired`), `DocumentStorageService.savePdf` validates and stores the PDF locally with a stable `documentId`, requires an active Supabase session (`AuthService`), checks whether `<user_id>/<document_id>.pdf` already exists (`objectExists`), and uploads via `supabase_flutter`'s `StorageFileApi.upload` with `upsert: false`, `contentType: 'application/pdf'`, and `StorageRetryController` cancellation support.
+2. **Direct Storage upload:** In signed-in cloud mode (`PdfStorageService.isCloudStorageEnabled`), `DocumentStorageService.savePdf` copies the validated PDF to a temporary app-storage file with a stable `documentId` and immediately uploads it via `PdfStorageService.uploadDocument` (`StorageFileApi.upload`, `upsert: false`, `contentType: 'application/pdf'`, `StorageRetryController` support). An active internet connection is required: if the upload fails (for example, while offline), `savePdf` deletes the temporary copied file and rethrows without creating a `SavedDocument` entry or queuing an upload; the original PDF on the user's device remains untouched.
 3. **Metadata upsert & orphan rollback:** After Storage upload succeeds, `PdfStorageService` upserts the row in `public.documents` (`id`, `user_id`, `title`, `storage_path`, `file_size_bytes`). If metadata persistence fails, the newly uploaded Storage object is immediately removed so no inaccessible orphan object remains.
-4. **Reuse & lazy sync:** `SavedDocument.storagePath` persists locally (per `LocalStorageScope`). Subsequent AI requests call `DocumentStorageService.sendPdfAiRequest` -> `ensureCloudStoragePath`:
+4. **Reuse & pre-sign-in local document upload:** `SavedDocument.storagePath` persists locally (per `LocalStorageScope`). Subsequent AI requests call `DocumentStorageService.sendPdfAiRequest` -> `ensureCloudStoragePath`:
    - If `SavedDocument.storagePath` is already owned by the current authenticated user, it is reused directly with zero repeat uploads.
-   - If a PDF was saved locally while offline/unauthenticated before signing in, `ensureCloudStoragePath` uploads it once and persists `storagePath` for all future operations.
+   - If a PDF was saved locally while unconfigured/before cloud sign-in (with `storagePath == null`), `ensureCloudStoragePath` uploads it once and persists `storagePath` for future operations. This does **not** apply to newly imported PDFs attempted while offline in signed-in cloud mode, which fail immediately without creating a local `SavedDocument` record.
 
 ---
 
@@ -72,6 +72,7 @@ Step 3.4 integrates direct, authenticated client-to-Supabase-Storage PDF uploads
 
 ## Known Limitations & Manual Verification Procedure
 
+- **Offline PDF import in cloud mode is not supported:** Importing a new PDF while signed in and offline fails immediately during cloud upload (`ClientException` / `SocketException`). No `SavedDocument` entry is saved, the failed import is not queued for automatic upload later, and the original PDF on the user's device remains untouched.
 - `storage_client` v2.8.1 exposes retry cancellation (`StorageRetryController`) but not granular upload-byte percentage callbacks; progress stages are emitted cleanly by lifecycle step (`Checking account session...`, `Validating PDF...`, `Uploading PDF to private storage...`, `Saving document metadata...`).
 - Automated Flutter (`MockClient` + `_InMemoryStorageGateway`) and backend (`unittest` + `httpx.MockTransport`) suites verify logic offline without contacting live Supabase or Vercel services.
 
