@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/app_theme.dart';
 import '../screens/auth/auth_screen.dart';
 import '../services/auth_service.dart';
+import '../services/cloud_sync_service.dart';
 import '../services/supabase_service.dart';
 import 'main_navigation.dart';
 
@@ -28,6 +29,7 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   @override
   void initState() {
     super.initState();
+    CloudSyncService.instance.bindAuthLifecycle();
     if (_auth.snapshot.status == AuthGateStatus.restoring) {
       _auth.restoreSession();
     }

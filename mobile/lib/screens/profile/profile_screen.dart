@@ -5,6 +5,7 @@ import '../../core/app_theme.dart';
 import '../../core/constants/api_constants.dart';
 import '../../services/analytics_service.dart';
 import '../../services/auth_service.dart';
+import '../../services/cloud_sync_service.dart';
 import '../../services/document_storage_service.dart';
 import '../../services/profile_storage_service.dart';
 import '../../services/study_history_service.dart';
@@ -370,6 +371,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 8),
                   _ProfileGroupCard(
                     children: [
+                      ValueListenableBuilder<CloudSyncState>(
+                        valueListenable:
+                            CloudSyncService.instance.stateListenable,
+                        builder: (context, syncState, _) {
+                          final isErr =
+                              syncState.status == CloudSyncStatus.error ||
+                                  syncState.status ==
+                                      CloudSyncStatus.partialError;
+                          final subtitle = syncState.isSyncing
+                              ? 'Syncing study data...'
+                              : isErr
+                                  ? (syncState.errorMessage ??
+                                      'Sync incomplete. Tap to retry.')
+                                  : syncState.status == CloudSyncStatus.synced &&
+                                          syncState.lastSyncedAt != null
+                                      ? 'Last synced ${_formatSyncTime(syncState.lastSyncedAt!)}'
+                                      : 'Tap to sync study data';
+                          return _ProfileSettingRow(
+                            key: const Key('profile_cloud_sync_button'),
+                            icon: isErr
+                                ? Icons.sync_problem_rounded
+                                : Icons.cloud_sync_rounded,
+                            iconColor: isErr
+                                ? AppTheme.danger
+                                : syncState.status == CloudSyncStatus.synced
+                                    ? AppTheme.success
+                                    : AppTheme.secondary,
+                            title: isErr ? 'Retry Cloud Sync' : 'Cloud Sync',
+                            subtitle: subtitle,
+                            onTap: syncState.isSyncing
+                                ? () {}
+                                : () => CloudSyncService.instance
+                                    .syncNow(force: true),
+                          );
+                        },
+                      ),
+                      const Divider(height: 1, color: AppTheme.border),
                       _ProfileSettingRow(
                         key: const Key('profile_logout_button'),
                         icon: Icons.logout_rounded,
@@ -388,6 +426,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       ),
     );
+  }
+
+  String _formatSyncTime(DateTime utcTime) {
+    final local = utcTime.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
   }
 
   Widget _buildStatCard(

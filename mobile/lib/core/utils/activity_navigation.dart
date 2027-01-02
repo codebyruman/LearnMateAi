@@ -47,6 +47,20 @@ Future<void> openToolForDocument(
   SavedDocument document,
   String activityType,
 ) async {
+  try {
+    if (!document.isLocallyCached) {
+      await DocumentStorageService.ensureLocalPdfAvailable(document);
+    }
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Unable to load PDF: $error')),
+      );
+    }
+    return;
+  }
+  if (!context.mounted) return;
+
   Widget destination;
   switch (activityType) {
     case 'summary':

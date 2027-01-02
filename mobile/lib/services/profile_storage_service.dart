@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/config/app_config.dart';
 import '../core/constants/api_constants.dart';
+import 'cloud_sync_service.dart';
 import 'local_storage_scope.dart';
 
 class UserProfile {
@@ -109,7 +110,42 @@ class ProfileStorageService {
 
     final preferences = await SharedPreferences.getInstance();
     await preferences.setString(_profileKey, jsonEncode(updated.toJson()));
+    await preferences.setString(
+      LocalStorageScope.scopedKey('profile_updated_at'),
+      DateTime.now().toUtc().toIso8601String(),
+    );
     ApiConstants.baseUrl = updated.backendUrl;
+    changeVersion.value++;
+
+    await CloudSyncService.instance.enqueueMutation(
+      PendingSyncOp(
+        key: 'profiles:self',
+        entity: 'profiles',
+        op: 'upsert',
+        payload: {
+          'display_name': updated.displayName,
+          'email': updated.email,
+          'daily_goal_minutes': updated.dailyGoalMinutes,
+        },
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  static Future<void> applyCloudProfile(
+    UserProfile profile, {
+    required DateTime updatedAt,
+  }) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_profileKey, jsonEncode(profile.toJson()));
+    await preferences.setString(
+      LocalStorageScope.scopedKey('profile_updated_at'),
+      updatedAt.toUtc().toIso8601String(),
+    );
+    final appConfig = AppConfig.fromEnvironment();
+    if (!appConfig.hasValidBackendOverride) {
+      ApiConstants.baseUrl = profile.backendUrl;
+    }
     changeVersion.value++;
   }
 }

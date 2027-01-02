@@ -11,6 +11,7 @@ import 'ai_chat_service.dart';
 import 'auth_service.dart';
 import 'authenticated_api_client.dart';
 import 'chat_storage_service.dart';
+import 'cloud_sync_service.dart';
 import 'flashcards_storage_service.dart';
 import 'local_storage_scope.dart';
 import 'pdf_storage_service.dart';
@@ -33,6 +34,11 @@ class SavedDocument {
     required this.size,
     this.storagePath,
   });
+
+  bool get isLocallyCached {
+    final file = File(path);
+    return file.existsSync() && file.lengthSync() > 0;
+  }
 
   SavedDocument copyWith({
     String? id,
@@ -353,8 +359,11 @@ class DocumentStorageService {
     return 'doc_$hash';
   }
 
-  /// Retrieves all PDFs saved by the student.
-  static Future<List<SavedDocument>> getSavedDocuments() async {
+  /// Retrieves all PDFs saved by the student (including cloud-restored docs
+  /// whose local file cache needs download or retry).
+  static Future<List<SavedDocument>> getSavedDocuments({
+    bool includeCloudOnly = true,
+  }) async {
     final preferences = await SharedPreferences.getInstance();
 
     final documents = preferences.getStringList(_documentsKey) ?? [];
@@ -367,7 +376,9 @@ class DocumentStorageService {
           jsonDecode(documentJson) as Map<String, dynamic>,
         );
 
-        if (File(document.path).existsSync()) {
+        final hasCloud =
+            document.storagePath != null && document.storagePath!.isNotEmpty;
+        if (File(document.path).existsSync() || (includeCloudOnly && hasCloud)) {
           savedDocuments.add(document);
         }
       } catch (_) {
@@ -376,6 +387,74 @@ class DocumentStorageService {
     }
 
     return savedDocuments;
+  }
+
+  /// Replaces the local document metadata list from cloud sync without
+  /// re-enqueueing outbox writes.
+  static Future<void> applySyncedDocuments(List<SavedDocument> synced) async {
+    final preferences = await SharedPreferences.getInstance();
+    if (synced.isEmpty) {
+      await preferences.remove(_documentsKey);
+    } else {
+      await preferences.setStringList(
+        _documentsKey,
+        synced.map((d) => jsonEncode(d.toJson())).toList(),
+      );
+    }
+    documentsVersion.value++;
+  }
+
+  /// Replaces bookmarks for [documentId] from cloud sync without queueing.
+  static Future<void> applySyncedBookmarks(
+    String documentId,
+    List<int> pages,
+  ) async {
+    final preferences = await SharedPreferences.getInstance();
+    final key = _bookmarksKey(documentId);
+    if (pages.isEmpty) {
+      await preferences.remove(key);
+    } else {
+      await preferences.setStringList(
+        key,
+        pages.map((p) => p.toString()).toList(),
+      );
+    }
+  }
+
+  /// Ensures a locally cached PDF exists for [document], downloading &
+  /// validating it from private Supabase Storage (`user-pdfs`) if missing.
+  static Future<String> ensureLocalPdfAvailable(
+    SavedDocument document, {
+    CloudSyncService? cloudSync,
+  }) async {
+    final localFile = File(document.path);
+    if (await localFile.exists() && await localFile.length() > 0) {
+      return document.path;
+    }
+
+    final storagePath = document.storagePath?.trim();
+    if (storagePath == null || storagePath.isEmpty) {
+      throw const PdfStorageException(
+        'The PDF file is no longer cached on this device.',
+      );
+    }
+
+    final downloadedBytes =
+        await (cloudSync ?? CloudSyncService.instance).downloadDocumentPdf(
+      storagePath: storagePath,
+      destinationPath: document.path,
+      documentId: document.id,
+    );
+
+    if (downloadedBytes > 0 && downloadedBytes != document.size) {
+      final docs = await getSavedDocuments(includeCloudOnly: true);
+      final updated = docs
+          .map((d) => d.id == document.id ? d.copyWith(size: downloadedBytes) : d)
+          .toList();
+      await applySyncedDocuments(updated);
+    }
+
+    return document.path;
   }
 
   /// Retrieves bookmarks belonging to one particular PDF.
@@ -413,12 +492,32 @@ class DocumentStorageService {
     if (bookmarks.contains(page)) {
       bookmarks.remove(page);
       await preferences.setStringList(key, bookmarks);
+      await CloudSyncService.instance.enqueueMutation(
+        PendingSyncOp(
+          key: 'bookmarks:$documentId:$pageNumber',
+          entity: 'bookmarks',
+          op: 'delete',
+          documentId: documentId,
+          payload: {'document_id': documentId, 'page_number': pageNumber},
+          timestamp: DateTime.now().toUtc(),
+        ),
+      );
       return false;
     }
 
     bookmarks.add(page);
 
     await preferences.setStringList(key, bookmarks);
+    await CloudSyncService.instance.enqueueMutation(
+      PendingSyncOp(
+        key: 'bookmarks:$documentId:$pageNumber',
+        entity: 'bookmarks',
+        op: 'upsert',
+        documentId: documentId,
+        payload: {'document_id': documentId, 'page_number': pageNumber},
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
 
     return true;
   }
