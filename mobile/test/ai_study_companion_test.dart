@@ -326,4 +326,136 @@ void main() {
     expect(find.text('Page 2'), findsOneWidget);
     expect(find.text('Page 5'), findsOneWidget);
   });
+
+  testWidgets(
+      'AiStudyCompanionScreen section tabs scroll cleanly to Video Topics even when Section A is long, return to Summary, support repeated taps, and preserve YouTube launch across screen sizes',
+      (WidgetTester tester) async {
+    final errors = <FlutterErrorDetails>[];
+    final previousOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      errors.add(details);
+    };
+    addTearDown(() {
+      FlutterError.onError = previousOnError;
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    for (final viewport in const [Size(360, 640), Size(412, 915)]) {
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1.0;
+
+      final launchedUris = <Uri>[];
+      final docId = 'doc_scroll_${viewport.width.toInt()}';
+      await StudyNotesStorageService.saveNote(
+        StudyNote(
+          id: 'note_$docId',
+          documentId: docId,
+          title: 'Deep Learning Architecture Guide',
+          contentMarkdown: '## Overview\nComprehensive study notes.',
+          structuredSummary: StudyCompanionSummary(
+            title: 'Deep Learning Architecture Guide',
+            overview: List.filled(8, 'Transformers use self-attention to model long-range sequence dependencies.').join(' '),
+            introduction: List.filled(8, 'Convolutional and recurrent architectures preceded modern attention blocks.').join(' '),
+            importantConcepts: List.generate(
+              6,
+              (i) => StudyConcept(
+                title: 'Concept ${i + 1}',
+                explanation: List.filled(4, 'Detailed explanation for concept ${i + 1}.').join(' '),
+              ),
+            ),
+            keyPoints: List.generate(8, (i) => 'Key takeaway number ${i + 1} with extended details.'),
+            definitions: List.generate(
+              5,
+              (i) => StudyDefinition(
+                term: 'Term ${i + 1}',
+                definition: 'Formal definition explaining term ${i + 1} in depth.',
+              ),
+            ),
+            examples: const ['Example 1: Machine translation', 'Example 2: Image captioning'],
+            formulasOrTerms: const ['Attention(Q,K,V) = softmax(QK^T / sqrt(d_k))V'],
+            revisionNotes: const ['Verify scaling factor sqrt(d_k) before softmax.'],
+          ),
+          topics: const [
+            StudyTopic(
+              name: 'Self-Attention Explained',
+              description: 'Visual intuition behind queries, keys, and values.',
+              searchQuery: 'transformer self attention explained visually',
+              level: 'Intermediate',
+            ),
+            StudyTopic(
+              name: 'Positional Encoding',
+              description: 'How sequence order enters transformer inputs.',
+              searchQuery: 'positional encoding transformers tutorial',
+              level: 'Beginner',
+            ),
+          ],
+          createdAt: DateTime.utc(2027, 1, 2),
+          updatedAt: DateTime.utc(2027, 1, 2),
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MediaQuery(
+            data: MediaQueryData(size: viewport),
+            child: AiStudyCompanionScreen(
+              key: ValueKey('companion_${viewport.width.toInt()}'),
+              documentId: docId,
+              filePath: '/tmp/dl.pdf',
+              fileName: 'Deep_Learning.pdf',
+              uriLauncher: (uri) async {
+                launchedUris.add(uri);
+                return true;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially Summary section is at top and Watch & Learn is off-screen below.
+      final initialSectionBTop = tester.getRect(find.text('Watch & Learn')).top;
+      expect(initialSectionBTop, greaterThan(viewport.height));
+
+      // Tap Video Topics -> smoothly scrolls Section B & video cards into view.
+      await tester.tap(find.text('Video Topics (2)'));
+      await tester.pumpAndSettle();
+
+      final pillBottom = tester.getRect(find.text('Video Topics (2)')).bottom;
+      final afterScrollBTop = tester.getRect(find.text('Watch & Learn')).top;
+      expect(afterScrollBTop, greaterThanOrEqualTo(pillBottom - 4));
+      expect(afterScrollBTop, lessThan(viewport.height));
+      expect(find.text('Self-Attention Explained'), findsOneWidget);
+
+      // Clickable YouTube video link still works after jumping to Section B.
+      await tester.ensureVisible(find.text('Watch Video on YouTube').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Watch Video on YouTube').first);
+      await tester.pumpAndSettle();
+      expect(launchedUris.length, 1);
+
+      // Tap Summary -> smoothly returns back to Summary section at top.
+      await tester.tap(find.text('Summary'));
+      await tester.pumpAndSettle();
+      final returnedATop = tester.getRect(find.text('Understand')).top;
+      expect(returnedATop, lessThan(viewport.height));
+      expect(returnedATop, greaterThanOrEqualTo(pillBottom - 4));
+
+      // Repeated taps work reliably with zero errors.
+      await tester.tap(find.text('Video Topics (2)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Video Topics (2)'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.text('Watch & Learn')).top, lessThan(viewport.height));
+
+      await tester.tap(find.text('Summary'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.text('Understand')).top, lessThan(viewport.height));
+
+      expect(errors, isEmpty);
+      expect(tester.takeException(), isNull);
+    }
+  });
 }
